@@ -11,6 +11,13 @@ const config: Config = {
       colors: {
         background: "var(--background)",
         foreground: "var(--foreground)",
+        cafe: "#5D2E0C",
+        ocre: "#C8870A",
+        verde: "#1B5E20",
+        crema: "#FFF8F0",
+      },
+      fontFamily: {
+        sans: ["var(--font-sans)"],
       },
     },
   },
