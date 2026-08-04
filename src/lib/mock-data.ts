@@ -22,8 +22,8 @@ export interface Establecimiento {
   nombre: string;
   tipo: string;
   tags: string[];
-  distMin: number;
-  rating: number;
+  distMin?: number;
+  rating?: number;
   abierto: boolean;
 }
 

@@ -52,10 +52,16 @@ export function EstablecimientoCard({ est }: { est: Establecimiento }) {
             className="flex items-center gap-1 text-[10px]"
             style={{ color: "var(--color-text-secondary)" }}
           >
-            <IconWalk size={11} />
-            {est.distMin} min
+            {est.distMin != null && (
+              <>
+                <IconWalk size={11} />
+                {est.distMin} min
+              </>
+            )}
           </span>
-          <span className="text-[11px] font-medium text-[#C8870A]">⭐ {est.rating}</span>
+          <span className="text-[11px] font-medium text-[#C8870A]">
+            {est.rating != null ? `⭐ ${est.rating}` : "🆕 Nuevo"}
+          </span>
         </div>
       </div>
     </Link>
