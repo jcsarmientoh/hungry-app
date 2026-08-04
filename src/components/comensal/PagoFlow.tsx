@@ -46,7 +46,6 @@ export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: Pro
   const [pagando, setPagando] = useState(false);
   const [evaluado, setEvaluado] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const autoConfirmRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const total = modalidad === "llevar" ? promo.precioHungry + promo.valorEmpaque : promo.precioHungry;
   const comision = Math.round(promo.precioHungry * (promo.comisionPct / 100));
@@ -64,16 +63,32 @@ export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: Pro
     setCountdown(inicio);
     intervalRef.current = setInterval(() => setCountdown((c) => (c > 0 ? c - 1 : 0)), 1000);
 
-    // Simula al anfitrión escaneando el QR — hasta que exista la app Anfitrión real
-    // que confirme la entrega, avanzamos automáticamente tras unos segundos.
-    autoConfirmRef.current = setTimeout(() => setStep(4), 4000);
-
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
-      if (autoConfirmRef.current) clearTimeout(autoConfirmRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
+
+  // Escucha en tiempo real cuando el anfitrión confirma la entrega desde
+  // "Operación hoy" (escaneo de QR) — así avanzamos al paso 4 sin recargar.
+  useEffect(() => {
+    if (step !== 3 || !transaccion) return;
+    const supabase = createClient();
+    const channel = supabase
+      .channel(`transaccion-${transaccion.id}`)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "transacciones", filter: `id=eq.${transaccion.id}` },
+        (payload) => {
+          if (payload.new.estado === "confirmada") setStep(4);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [step, transaccion]);
 
   function goBack() {
     if (step > 1) setStep(step - 1);
@@ -94,7 +109,7 @@ export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: Pro
         valor_empaque: modalidad === "llevar" ? promo.valorEmpaque : 0,
         modalidad,
         metodo_pago: metodo,
-        estado: "confirmada",
+        estado: "pendiente",
         tiempo_limite_minutos: tiempo === "30 min" ? 30 : tiempo === "1 hora" ? 60 : 120,
       })
       .select("id, codigo_qr")
@@ -286,8 +301,9 @@ export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: Pro
               {transaccion && <QrRow label="Código" value={transaccion.codigo} mono />}
             </div>
 
-            <p className="text-center text-[10px]" style={{ color: "var(--color-text-secondary)" }}>
-              Confirmando automáticamente en unos segundos (simulación — aún no existe la app Anfitrión para escanear de verdad)...
+            <p className="flex items-center justify-center gap-1.5 text-center text-[10px]" style={{ color: "var(--color-text-secondary)" }}>
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#C8870A]" />
+              Esperando a que el anfitrión escanee tu código en Operación hoy...
             </p>
 
             <div className="flex w-full gap-2">

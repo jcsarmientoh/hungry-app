@@ -10,10 +10,14 @@ import {
   IconActivity,
   IconCreditCard,
   IconSettings,
+  IconLogout,
 } from "@tabler/icons-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { toggleAbierto } from "@/lib/queries-anfitrion-client";
+import type { MiEstablecimiento } from "@/lib/queries-anfitrion";
 import { Toggle } from "./ui";
 
 const NAV_PRINCIPAL = [
@@ -24,10 +28,30 @@ const NAV_PRINCIPAL = [
   { href: "/anfitrion/operacion", label: "Operación hoy", icon: IconBolt },
 ];
 
-export function Sidebar() {
+export function Sidebar({ establecimiento }: { establecimiento: MiEstablecimiento }) {
   const pathname = usePathname();
-  const [abierto, setAbierto] = useState(true);
+  const router = useRouter();
+  const [abierto, setAbierto] = useState(establecimiento.abiertoAhora);
   const [lang, setLang] = useState<"ES" | "EN">("ES");
+
+  const iniciales = establecimiento.nombre
+    .split(" ")
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+  async function onToggleAbierto(next: boolean) {
+    setAbierto(next);
+    await toggleAbierto(establecimiento.id, next);
+  }
+
+  async function cerrarSesion() {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    router.push("/anfitrion/login");
+    router.refresh();
+  }
 
   return (
     <aside className="flex flex-col" style={{ background: "#1C0A00" }}>
@@ -41,17 +65,17 @@ export function Sidebar() {
           className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-sm font-medium text-[#1C0A00]"
           style={{ background: "linear-gradient(135deg,#C8870A,#F5C842)" }}
         >
-          DR
+          {iniciales || "🏪"}
         </div>
-        <div>
-          <div className="text-xs font-medium text-white/90">La Cocina de Doña Rosa</div>
-          <div className="mt-0.5 text-[10px] text-[#F5C842]">Plan Estándar ✦</div>
+        <div className="min-w-0">
+          <div className="truncate text-xs font-medium text-white/90">{establecimiento.nombre}</div>
+          <div className="mt-0.5 text-[10px] text-[#F5C842]">Plan {establecimiento.planNombre} ✦</div>
         </div>
       </div>
 
       <div
         className="mx-[18px] my-4 flex cursor-pointer items-center justify-between rounded-lg px-3.5 py-2.5"
-        onClick={() => setAbierto((a) => !a)}
+        onClick={() => onToggleAbierto(!abierto)}
         style={
           abierto
             ? { background: "rgba(34,197,94,.15)", border: "0.5px solid rgba(34,197,94,.3)" }
@@ -61,7 +85,7 @@ export function Sidebar() {
         <span className="text-[11px] font-medium" style={{ color: abierto ? "#4ADE80" : "#F87171" }}>
           {abierto ? "Abierto ahora" : "Cerrado"}
         </span>
-        <Toggle on={abierto} onChange={setAbierto} />
+        <Toggle on={abierto} onChange={onToggleAbierto} />
       </div>
 
       <nav className="pb-1 pt-3">
@@ -127,6 +151,10 @@ export function Sidebar() {
           <IconSettings size={16} style={{ opacity: 0.7 }} />
           Configuración
         </div>
+        <button onClick={cerrarSesion} className="flex w-full items-center gap-2.5 border-l-2 border-transparent px-[18px] py-2 text-xs" style={{ color: "rgba(255,255,255,.55)" }}>
+          <IconLogout size={16} style={{ opacity: 0.7 }} />
+          Cerrar sesión
+        </button>
       </nav>
 
       <div className="mt-auto border-t px-[18px] py-3.5" style={{ borderColor: "rgba(255,255,255,.08)" }}>

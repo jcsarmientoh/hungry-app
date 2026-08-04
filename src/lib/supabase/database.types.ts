@@ -107,6 +107,7 @@ export type Database = {
       }
       establecimientos: {
         Row: {
+          abierto_ahora: boolean
           activo: boolean
           badge_fundador: boolean
           capacidad: number | null
@@ -129,6 +130,7 @@ export type Database = {
           plan_id: Database["public"]["Enums"]["plan_anfitrion"]
           puerta_cerrada: boolean
           subdominio: string | null
+          telefono: string | null
           tipo: Database["public"]["Enums"]["tipo_establecimiento"]
           tipos_cocina: string[]
           trial_inicio: string | null
@@ -138,6 +140,7 @@ export type Database = {
           zona_id: string | null
         }
         Insert: {
+          abierto_ahora?: boolean
           activo?: boolean
           badge_fundador?: boolean
           capacidad?: number | null
@@ -160,6 +163,7 @@ export type Database = {
           plan_id?: Database["public"]["Enums"]["plan_anfitrion"]
           puerta_cerrada?: boolean
           subdominio?: string | null
+          telefono?: string | null
           tipo: Database["public"]["Enums"]["tipo_establecimiento"]
           tipos_cocina?: string[]
           trial_inicio?: string | null
@@ -169,6 +173,7 @@ export type Database = {
           zona_id?: string | null
         }
         Update: {
+          abierto_ahora?: boolean
           activo?: boolean
           badge_fundador?: boolean
           capacidad?: number | null
@@ -191,6 +196,7 @@ export type Database = {
           plan_id?: Database["public"]["Enums"]["plan_anfitrion"]
           puerta_cerrada?: boolean
           subdominio?: string | null
+          telefono?: string | null
           tipo?: Database["public"]["Enums"]["tipo_establecimiento"]
           tipos_cocina?: string[]
           trial_inicio?: string | null
@@ -370,6 +376,7 @@ export type Database = {
           nombre: string
           precio: number
           precio_original: number | null
+          stock: number | null
         }
         Insert: {
           categoria: string
@@ -382,6 +389,7 @@ export type Database = {
           nombre: string
           precio: number
           precio_original?: number | null
+          stock?: number | null
         }
         Update: {
           categoria?: string
@@ -394,6 +402,7 @@ export type Database = {
           nombre?: string
           precio?: number
           precio_original?: number | null
+          stock?: number | null
         }
         Relationships: [
           {
