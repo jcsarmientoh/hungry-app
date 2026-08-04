@@ -14,7 +14,7 @@ export function PromoCard({ promo }: { promo: Promo }) {
 
   return (
     <Link
-      href={`/establecimiento/${promo.id}`}
+      href={`/establecimiento/${promo.establecimientoId}`}
       className="block w-[200px] flex-shrink-0 overflow-hidden rounded-[var(--border-radius-lg)] border transition-colors hover:border-[#C8870A]"
       style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-primary)" }}
     >

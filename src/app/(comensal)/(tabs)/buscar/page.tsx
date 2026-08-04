@@ -8,11 +8,13 @@ import {
   FILTRO_OPCIONES,
   IA_CHIP_DEFS,
   IA_CHIP_VACIO,
-  RESULTADOS_BUSQUEDA,
   SUGERENCIAS,
+  chipsToFiltros,
+  filtrosManualesToFiltros,
   interpretarIA,
   type IaChips,
 } from "@/lib/busqueda-data";
+import { buscarEstablecimientos, type ResultadoBusqueda } from "@/lib/queries-client";
 
 const UBICACIONES = ["Calle 67, Chapinero", "Park Way", "Zona G", "Av. Chile", "Circunvalar"];
 
@@ -25,11 +27,23 @@ export default function BuscarPage() {
   const [iaChips, setIaChips] = useState<IaChips>(IA_CHIP_VACIO);
   const [filtrosActivos, setFiltrosActivos] = useState<Record<string, string>>({});
   const [ubicacionIdx, setUbicacionIdx] = useState(0);
+  const [resultados, setResultados] = useState<ResultadoBusqueda[]>([]);
+  const [buscando, setBuscando] = useState(false);
   const thinkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => {
     if (thinkTimer.current) clearTimeout(thinkTimer.current);
   }, []);
+
+  async function ejecutarBusquedaIA(chips: IaChips, texto: string) {
+    setBuscando(true);
+    const tieneFiltros = Object.values(chips).some((v) => v !== null);
+    // Si la IA logró interpretar filtros estructurados, no usamos además la frase
+    // completa como texto libre (no coincidiría por nombre/descripción).
+    const r = await buscarEstablecimientos(tieneFiltros ? "" : texto, chipsToFiltros(chips));
+    setResultados(r);
+    setBuscando(false);
+  }
 
   function correr(val: string) {
     setValor(val);
@@ -37,8 +51,10 @@ export default function BuscarPage() {
     if (val.trim().length > 2) {
       setIaState("thinking");
       thinkTimer.current = setTimeout(() => {
-        setIaChips(interpretarIA(val));
+        const chips = interpretarIA(val);
+        setIaChips(chips);
         setIaState("result");
+        ejecutarBusquedaIA(chips, val);
       }, 1200);
     } else {
       setIaState("empty");
@@ -49,13 +65,19 @@ export default function BuscarPage() {
     setValor(text);
     setIaState("thinking");
     setTimeout(() => {
-      setIaChips(interpretarIA(text));
+      const chips = interpretarIA(text);
+      setIaChips(chips);
       setIaState("result");
+      ejecutarBusquedaIA(chips, text);
     }, 900);
   }
 
   function toggleIaChip(key: keyof IaChips, val: string) {
-    setIaChips((prev) => ({ ...prev, [key]: prev[key] === val ? null : val }));
+    setIaChips((prev) => {
+      const next = { ...prev, [key]: prev[key] === val ? null : val };
+      ejecutarBusquedaIA(next, valor);
+      return next;
+    });
   }
 
   function toggleFiltroChip(key: string, val: string) {
@@ -63,24 +85,18 @@ export default function BuscarPage() {
       const next = { ...prev };
       if (next[key] === val) delete next[key];
       else next[key] = val;
+      if (Object.keys(next).length > 0) {
+        setBuscando(true);
+        buscarEstablecimientos("", filtrosManualesToFiltros(next)).then((r) => {
+          setResultados(r);
+          setBuscando(false);
+        });
+      }
       return next;
     });
   }
 
   const tieneAlgo = Object.values(iaChips).some((v) => v !== null);
-  const filtrados = tieneAlgo
-    ? RESULTADOS_BUSQUEDA.filter((e) => {
-        if (iaChips.cocina && !e.tags.join("").includes(iaChips.cocina)) return false;
-        if (
-          iaChips.promo &&
-          !e.tags.join("").toLowerCase().includes("promo") &&
-          !e.tags.join("").toLowerCase().includes("happy") &&
-          !e.tags.join("").toLowerCase().includes("hour")
-        )
-          return false;
-        return true;
-      })
-    : RESULTADOS_BUSQUEDA;
 
   return (
     <>
@@ -141,7 +157,7 @@ export default function BuscarPage() {
                   <span className="text-4xl">✨</span>
                   <div className="text-sm font-medium italic">¿Qué se te antoja hoy?</div>
                   <div className="max-w-[220px] text-xs" style={{ color: "var(--color-text-secondary)" }}>
-                    Escribe en lenguaje natural y la IA encuentra las mejores opciones cerca de ti
+                    Escribe en lenguaje natural y buscamos en tiempo real entre los establecimientos activos
                   </div>
                 </div>
                 <div className="text-[11px] font-medium" style={{ color: "var(--color-text-secondary)" }}>
@@ -212,19 +228,18 @@ export default function BuscarPage() {
                   </div>
                   {!tieneAlgo && (
                     <div className="mt-1.5 text-[11px] text-[#92400E]">
-                      No pude interpretar la búsqueda. ¿Intentas con otro texto?
+                      No pude interpretar filtros específicos — mostrando resultados por texto libre.
                     </div>
                   )}
                 </div>
 
                 <div className="flex items-center justify-between">
                   <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>
-                    {filtrados.length} resultados cerca
+                    {buscando ? "Buscando..." : `${resultados.length} resultados`}
                   </span>
-                  <span className="text-[11px] text-[#C8870A]">Más cercano</span>
                 </div>
 
-                {filtrados.length === 0 ? (
+                {!buscando && resultados.length === 0 && (
                   <div className="flex flex-col items-center gap-2 py-8 text-center">
                     <span className="text-4xl">😕</span>
                     <div className="text-sm font-medium italic">Sin resultados</div>
@@ -232,13 +247,12 @@ export default function BuscarPage() {
                       Intenta con otros filtros o amplía la búsqueda
                     </div>
                   </div>
-                ) : (
-                  <div className="flex flex-col gap-2.5">
-                    {filtrados.map((e) => (
-                      <ResultadoCard key={e.nombre} r={e} />
-                    ))}
-                  </div>
                 )}
+                <div className="flex flex-col gap-2.5">
+                  {resultados.map((r) => (
+                    <ResultadoCard key={r.id} r={r} />
+                  ))}
+                </div>
               </>
             )}
           </>
@@ -275,27 +289,24 @@ export default function BuscarPage() {
 
             {Object.keys(filtrosActivos).length > 0 && (
               <>
-                <div className="flex gap-2">
-                  <button className="flex-1 rounded-[var(--border-radius-lg)] bg-[#C8870A] py-2.5 text-[13px] font-medium text-white">
-                    Buscar con filtros
-                  </button>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>
+                    {buscando ? "Buscando..." : `${resultados.length} resultados`}
+                  </span>
                   <button
-                    onClick={() => setFiltrosActivos({})}
-                    className="rounded-[var(--border-radius-lg)] border px-3.5 py-2.5 text-xs"
-                    style={{ borderColor: "var(--color-border-tertiary)", color: "var(--color-text-secondary)" }}
+                    onClick={() => {
+                      setFiltrosActivos({});
+                      setResultados([]);
+                    }}
+                    className="text-xs"
+                    style={{ color: "var(--color-text-secondary)" }}
                   >
                     Limpiar
                   </button>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>
-                    {RESULTADOS_BUSQUEDA.length} resultados cerca
-                  </span>
-                  <span className="text-[11px] text-[#C8870A]">Más cercano</span>
-                </div>
                 <div className="flex flex-col gap-2.5">
-                  {RESULTADOS_BUSQUEDA.map((e) => (
-                    <ResultadoCard key={e.nombre} r={e} />
+                  {resultados.map((r) => (
+                    <ResultadoCard key={r.id} r={r} />
                   ))}
                 </div>
               </>
@@ -307,10 +318,10 @@ export default function BuscarPage() {
   );
 }
 
-function ResultadoCard({ r }: { r: (typeof RESULTADOS_BUSQUEDA)[number] }) {
+function ResultadoCard({ r }: { r: ResultadoBusqueda }) {
   return (
     <Link
-      href={`/establecimiento/${encodeURIComponent(r.nombre)}`}
+      href={`/establecimiento/${r.id}`}
       className="flex gap-2.5 rounded-[var(--border-radius-lg)] border p-3"
       style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-primary)" }}
     >
@@ -337,12 +348,11 @@ function ResultadoCard({ r }: { r: (typeof RESULTADOS_BUSQUEDA)[number] }) {
             </span>
           ))}
         </div>
-        <div className="mt-1.5 flex items-center justify-between">
-          <span className="text-[10px]" style={{ color: "var(--color-text-secondary)" }}>
-            {r.distMin} min
-          </span>
-          <span className="text-[11px] font-medium text-[#C8870A]">{r.precio}</span>
-        </div>
+        {r.precio && (
+          <div className="mt-1.5 flex items-center justify-end">
+            <span className="text-[11px] font-medium text-[#C8870A]">{r.precio}</span>
+          </div>
+        )}
       </div>
     </Link>
   );

@@ -3,9 +3,22 @@
 import { IconArrowLeft, IconBrandWhatsapp, IconDownload, IconHelp } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import { publicarEvaluacion } from "@/lib/queries-client";
+
+export interface PromoParaPago {
+  id: string;
+  nombre: string;
+  precioOriginal: number;
+  precioHungry: number;
+  modalidad: string; // 'sitio' | 'llevar' | 'ambas'
+  valorEmpaque: number;
+  establecimientoId: string;
+  establecimientoNombre: string;
+  comisionPct: number;
+}
 
 const TITULOS = ["Confirmar pedido", "Método de pago", "Tu QR de entrada", "¡Todo listo!"];
-const CTAS = ["Continuar al pago", "", "—", "Evaluar y cerrar"];
 
 const METODOS = [
   { id: "nequi", icon: "📱", nombre: "Nequi", sub: "+57 310 ···· 0101" },
@@ -13,26 +26,34 @@ const METODOS = [
   { id: "tarjeta", icon: "💳", nombre: "Tarjeta Visa ···· 4521", sub: "Crédito · Vence 08/27" },
   { id: "daviplata", icon: "📲", nombre: "Daviplata", sub: "+57 310 ···· 0101" },
   { id: "pse", icon: "🏛️", nombre: "PSE", sub: "Débito bancario" },
-];
+] as const;
 
 const TIEMPOS = ["30 min", "1 hora", "2 horas"];
 
-export function PagoFlow({ nombre }: { nombre: string }) {
+export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: PromoParaPago }) {
   const router = useRouter();
   const [step, setStep] = useState(1);
-  const [modalidad, setModalidad] = useState<"sitio" | "llevar">("sitio");
+
+  const modalidadesDisponibles = promo.modalidad === "ambas" ? (["sitio", "llevar"] as const) : ([promo.modalidad] as const);
+  const [modalidad, setModalidad] = useState<"sitio" | "llevar">(modalidadesDisponibles[0] as "sitio" | "llevar");
   const [tiempo, setTiempo] = useState("30 min");
-  const [metodo, setMetodo] = useState("nequi");
+  const [metodo, setMetodo] = useState<(typeof METODOS)[number]["id"]>("nequi");
   const [countdown, setCountdown] = useState(30);
   const [rating, setRating] = useState(0);
+  const [comentario, setComentario] = useState("");
   const [qrPattern, setQrPattern] = useState<boolean[]>(() => Array(100).fill(false));
+  const [transaccion, setTransaccion] = useState<{ id: string; codigo: string } | null>(null);
+  const [pagando, setPagando] = useState(false);
+  const [evaluado, setEvaluado] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const autoConfirmRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const total = modalidad === "llevar" ? promo.precioHungry + promo.valorEmpaque : promo.precioHungry;
+  const comision = Math.round(promo.precioHungry * (promo.comisionPct / 100));
 
   useEffect(() => {
     if (step === 3) setQrPattern(generarQR());
   }, [step]);
-
-  const total = modalidad === "llevar" ? 18800 : 18000;
 
   useEffect(() => {
     if (step !== 3) {
@@ -41,11 +62,15 @@ export function PagoFlow({ nombre }: { nombre: string }) {
     }
     const inicio = tiempo === "30 min" ? 30 : tiempo === "1 hora" ? 60 : 120;
     setCountdown(inicio);
-    intervalRef.current = setInterval(() => {
-      setCountdown((c) => (c > 0 ? c - 1 : 0));
-    }, 1000);
+    intervalRef.current = setInterval(() => setCountdown((c) => (c > 0 ? c - 1 : 0)), 1000);
+
+    // Simula al anfitrión escaneando el QR — hasta que exista la app Anfitrión real
+    // que confirme la entrega, avanzamos automáticamente tras unos segundos.
+    autoConfirmRef.current = setTimeout(() => setStep(4), 4000);
+
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
+      if (autoConfirmRef.current) clearTimeout(autoConfirmRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
@@ -55,12 +80,47 @@ export function PagoFlow({ nombre }: { nombre: string }) {
     else router.back();
   }
 
-  function nextStep() {
-    if (step === 4) {
-      router.push("/");
+  async function pagar() {
+    setPagando(true);
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("transacciones")
+      .insert({
+        comensal_id: comensalId,
+        establecimiento_id: promo.establecimientoId,
+        promo_id: promo.id,
+        precio_pagado: total,
+        comision_hungry: comision,
+        valor_empaque: modalidad === "llevar" ? promo.valorEmpaque : 0,
+        modalidad,
+        metodo_pago: metodo,
+        estado: "confirmada",
+        tiempo_limite_minutos: tiempo === "30 min" ? 30 : tiempo === "1 hora" ? 60 : 120,
+      })
+      .select("id, codigo_qr")
+      .single();
+
+    setPagando(false);
+    if (error || !data) {
+      console.error("pagar:", error);
       return;
     }
-    setStep(step + 1);
+    setTransaccion({ id: data.id, codigo: data.codigo_qr });
+    setStep(3);
+  }
+
+  async function enviarEvaluacion() {
+    if (!transaccion || !rating) return;
+    await publicarEvaluacion({
+      transaccionId: transaccion.id,
+      comensalId,
+      establecimientoId: promo.establecimientoId,
+      estrellas: rating,
+      comentario,
+      tags: [],
+    });
+    setEvaluado(true);
+    setTimeout(() => router.push("/"), 800);
   }
 
   return (
@@ -88,49 +148,48 @@ export function PagoFlow({ nombre }: { nombre: string }) {
         {step === 1 && (
           <div className="p-4">
             <div className="mb-3 flex items-center gap-2.5">
-              <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-[var(--border-radius-md)] bg-[var(--color-background-secondary)] text-2xl">🍲</div>
-              <div>
-                <div className="text-[13px] font-medium">{nombre}</div>
-                <div className="text-[11px]" style={{ color: "var(--color-text-secondary)" }}>
-                  Cocina en casa · Calle 67, Chapinero
-                </div>
-              </div>
+              <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-[var(--border-radius-md)] bg-[var(--color-background-secondary)] text-2xl">🍽️</div>
+              <div className="text-[13px] font-medium">{promo.establecimientoNombre}</div>
             </div>
 
             <div className="mb-3 rounded-[var(--border-radius-lg)] bg-[var(--color-background-secondary)] p-3.5">
-              <div className="mb-2 text-[13px] font-medium">🍽️ Almuerzo ejecutivo</div>
-              <Row label="Precio en el local" value="$22.000" strike />
-              <Row label="Precio hungry." value="$18.000" />
-              <Row label="Descuento" value="-$4.000 (18%)" color="#166534" />
-              {modalidad === "llevar" && <Row label="Empaque" value="+$800" />}
-              <Row label="Comisión hungry." value="$900 (5%)" color="var(--color-text-secondary)" />
+              <div className="mb-2 text-[13px] font-medium">{promo.nombre}</div>
+              <Row label="Precio en el local" value={fmt(promo.precioOriginal)} strike />
+              <Row label="Precio hungry." value={fmt(promo.precioHungry)} />
+              <Row label="Descuento" value={`-${fmt(promo.precioOriginal - promo.precioHungry)} (${Math.round(((promo.precioOriginal - promo.precioHungry) / promo.precioOriginal) * 100)}%)`} color="#166534" />
+              {modalidad === "llevar" && promo.valorEmpaque > 0 && <Row label="Empaque" value={`+${fmt(promo.valorEmpaque)}`} />}
+              <Row label="Comisión hungry." value={`${fmt(comision)} (${promo.comisionPct}%)`} color="var(--color-text-secondary)" />
               <Row label="Total a pagar" value={fmt(total)} big last />
             </div>
 
-            <div className="mb-3">
-              <div className="mb-2 text-xs font-medium">¿Cómo vas a consumir?</div>
-              <div className="flex gap-2">
-                {(
-                  [
-                    { id: "sitio" as const, icon: "🍽️", label: "En el sitio", sub: "Sin cargo extra" },
-                    { id: "llevar" as const, icon: "📦", label: "Para llevar", sub: "+$800 empaque" },
-                  ]
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    onClick={() => setModalidad(m.id)}
-                    className="flex-1 rounded-[var(--border-radius-lg)] border-[1.5px] p-2.5 text-center"
-                    style={modalidad === m.id ? { borderColor: "#C8870A", background: "#FFFBEB" } : { borderColor: "var(--color-border-tertiary)" }}
-                  >
-                    <div className="mb-1 text-xl">{m.icon}</div>
-                    <div className="text-[11px] font-medium">{m.label}</div>
-                    <div className="mt-0.5 text-[10px]" style={{ color: "var(--color-text-secondary)" }}>
-                      {m.sub}
-                    </div>
-                  </button>
-                ))}
+            {modalidadesDisponibles.length > 1 && (
+              <div className="mb-3">
+                <div className="mb-2 text-xs font-medium">¿Cómo vas a consumir?</div>
+                <div className="flex gap-2">
+                  {(
+                    [
+                      { id: "sitio" as const, icon: "🍽️", label: "En el sitio", sub: "Sin cargo extra" },
+                      { id: "llevar" as const, icon: "📦", label: "Para llevar", sub: promo.valorEmpaque > 0 ? `+${fmt(promo.valorEmpaque)} empaque` : "Sin cargo extra" },
+                    ] as const
+                  )
+                    .filter((m) => modalidadesDisponibles.includes(m.id))
+                    .map((m) => (
+                      <button
+                        key={m.id}
+                        onClick={() => setModalidad(m.id)}
+                        className="flex-1 rounded-[var(--border-radius-lg)] border-[1.5px] p-2.5 text-center"
+                        style={modalidad === m.id ? { borderColor: "#C8870A", background: "#FFFBEB" } : { borderColor: "var(--color-border-tertiary)" }}
+                      >
+                        <div className="mb-1 text-xl">{m.icon}</div>
+                        <div className="text-[11px] font-medium">{m.label}</div>
+                        <div className="mt-0.5 text-[10px]" style={{ color: "var(--color-text-secondary)" }}>
+                          {m.sub}
+                        </div>
+                      </button>
+                    ))}
+                </div>
               </div>
-            </div>
+            )}
 
             <div>
               <div className="mb-2 text-xs font-medium">¿En cuánto tiempo llegas?</div>
@@ -146,9 +205,6 @@ export function PagoFlow({ nombre }: { nombre: string }) {
                   </button>
                 ))}
               </div>
-              <div className="mt-1.5 text-[10px]" style={{ color: "var(--color-text-secondary)" }}>
-                ⏰ La promo vence en <strong>1h 24min</strong> — elige con tiempo
-              </div>
             </div>
           </div>
         )}
@@ -156,7 +212,9 @@ export function PagoFlow({ nombre }: { nombre: string }) {
         {step === 2 && (
           <div className="flex flex-col">
             <div className="m-4 mb-0 flex justify-between rounded-[var(--border-radius-md)] bg-[var(--color-background-secondary)] px-3 py-2.5 text-xs">
-              <span style={{ color: "var(--color-text-secondary)" }}>Almuerzo ejecutivo · {nombre}</span>
+              <span style={{ color: "var(--color-text-secondary)" }}>
+                {promo.nombre} · {promo.establecimientoNombre}
+              </span>
               <span className="font-medium text-[#C8870A]">{fmt(total)}</span>
             </div>
             <div className="flex flex-col gap-2 p-4">
@@ -185,9 +243,6 @@ export function PagoFlow({ nombre }: { nombre: string }) {
                   </div>
                 </button>
               ))}
-              <div className="mt-1 text-center text-[10px]" style={{ color: "var(--color-text-secondary)" }}>
-                También: TPAGA · Bre-B · Con Cubo Cajero · Payvalida
-              </div>
             </div>
           </div>
         )}
@@ -198,7 +253,7 @@ export function PagoFlow({ nombre }: { nombre: string }) {
             <div className="text-center text-xs leading-relaxed" style={{ color: "var(--color-text-secondary)" }}>
               Muestra este QR al llegar a
               <br />
-              <strong>{nombre}</strong>
+              <strong>{promo.establecimientoNombre}</strong>
             </div>
 
             <div className="relative flex h-[200px] w-[200px] items-center justify-center rounded-2xl border-2 border-[#C8870A] p-3" style={{ background: "var(--color-background-primary)" }}>
@@ -224,12 +279,16 @@ export function PagoFlow({ nombre }: { nombre: string }) {
             </div>
 
             <div className="flex w-full flex-col gap-1.5 rounded-[var(--border-radius-lg)] bg-[var(--color-background-secondary)] p-3.5">
-              <QrRow label="Establecimiento" value={nombre} />
-              <QrRow label="Promo" value="Almuerzo ejecutivo" />
+              <QrRow label="Establecimiento" value={promo.establecimientoNombre} />
+              <QrRow label="Promo" value={promo.nombre} />
               <QrRow label="Modalidad" value={modalidad === "llevar" ? "Para llevar" : "En el sitio"} />
               <QrRow label="Total pagado" value={fmt(total)} color="#C8870A" />
-              <QrRow label="Código" value="HNG-2405-7821" mono />
+              {transaccion && <QrRow label="Código" value={transaccion.codigo} mono />}
             </div>
+
+            <p className="text-center text-[10px]" style={{ color: "var(--color-text-secondary)" }}>
+              Confirmando automáticamente en unos segundos (simulación — aún no existe la app Anfitrión para escanear de verdad)...
+            </p>
 
             <div className="flex w-full gap-2">
               <button className="flex flex-1 items-center justify-center gap-1.5 rounded-[var(--border-radius-md)] border py-2 text-[11px]" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }}>
@@ -254,53 +313,60 @@ export function PagoFlow({ nombre }: { nombre: string }) {
             </div>
 
             <div className="flex w-full flex-col gap-1.5 rounded-[var(--border-radius-lg)] bg-[var(--color-background-secondary)] p-3.5">
-              <QrRow label="Establecimiento" value={nombre} />
-              <QrRow label="Promo" value="Almuerzo ejecutivo" />
-              <QrRow label="Ahorraste" value="$4.000 (18%)" color="#166534" />
+              <QrRow label="Establecimiento" value={promo.establecimientoNombre} />
+              <QrRow label="Promo" value={promo.nombre} />
+              <QrRow label="Ahorraste" value={`${fmt(promo.precioOriginal - promo.precioHungry)}`} color="#166534" />
               <QrRow label="Total pagado" value={fmt(total)} color="#C8870A" />
-              <QrRow label="Fecha" value="Hoy, 1:36pm" />
             </div>
 
-            <div className="flex w-full items-center gap-2.5 rounded-[var(--border-radius-lg)] p-3.5" style={{ background: "linear-gradient(135deg,#3B1A06,#C8870A)" }}>
-              <span className="text-2xl">🔥</span>
-              <div>
-                <div className="text-xs font-medium text-[#F5C842]">Semana 3 de 4 — ¡Vas muy bien!</div>
-                <div className="mt-0.5 text-[10px] text-white/70">Una compra más la próxima semana y el mes siguiente es GRATIS</div>
+            {evaluado ? (
+              <p className="text-sm font-medium text-green-700">¡Gracias por tu evaluación! Volviendo al inicio...</p>
+            ) : (
+              <div className="w-full">
+                <div className="mb-2 text-xs font-medium">¿Cómo estuvo?</div>
+                <div className="mb-3 flex justify-center gap-2">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      onClick={() => setRating(n)}
+                      className="text-2xl"
+                      style={{ opacity: rating >= n ? 1 : 0.35, filter: rating >= n ? "none" : "grayscale(1)" }}
+                    >
+                      ⭐
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  value={comentario}
+                  onChange={(e) => setComentario(e.target.value)}
+                  placeholder="Cuéntanos cómo estuvo..."
+                  className="min-h-[60px] w-full resize-none rounded-[var(--border-radius-md)] border px-2.5 py-2 text-xs outline-none"
+                  style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }}
+                />
               </div>
-            </div>
-
-            <div className="w-full">
-              <div className="mb-2 text-xs font-medium">¿Cómo estuvo?</div>
-              <div className="mb-3 flex justify-center gap-2">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button
-                    key={n}
-                    onClick={() => setRating(n)}
-                    className="text-2xl"
-                    style={{ opacity: rating >= n ? 1 : 0.35, filter: rating >= n ? "none" : "grayscale(1)" }}
-                  >
-                    ⭐
-                  </button>
-                ))}
-              </div>
-              <textarea
-                placeholder="Cuéntanos cómo estuvo el almuerzo..."
-                className="min-h-[60px] w-full resize-none rounded-[var(--border-radius-md)] border px-2.5 py-2 text-xs outline-none"
-                style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }}
-              />
-            </div>
+            )}
           </div>
         )}
       </div>
 
-      {step !== 3 && (
+      {step === 1 && (
         <div className="flex-shrink-0 border-t px-4 py-3" style={{ background: "var(--color-background-primary)", borderColor: "var(--color-border-tertiary)" }}>
-          <button
-            onClick={nextStep}
-            className="w-full rounded-[var(--border-radius-lg)] py-3.5 text-sm font-medium text-white"
-            style={{ background: step === 4 ? "#166534" : "#C8870A" }}
-          >
-            {step === 2 ? `Pagar ${fmt(total)}` : CTAS[step - 1] || "Continuar"}
+          <button onClick={() => setStep(2)} className="w-full rounded-[var(--border-radius-lg)] bg-[#C8870A] py-3.5 text-sm font-medium text-white">
+            Continuar al pago
+          </button>
+        </div>
+      )}
+      {step === 2 && (
+        <div className="flex-shrink-0 border-t px-4 py-3" style={{ background: "var(--color-background-primary)", borderColor: "var(--color-border-tertiary)" }}>
+          <button onClick={pagar} disabled={pagando} className="w-full rounded-[var(--border-radius-lg)] bg-[#C8870A] py-3.5 text-sm font-medium text-white disabled:opacity-50">
+            {pagando ? "Procesando..." : `Pagar ${fmt(total)}`}
+          </button>
+        </div>
+      )}
+      {step === 4 && !evaluado && (
+        <div className="flex-shrink-0 border-t px-4 py-3" style={{ background: "var(--color-background-primary)", borderColor: "var(--color-border-tertiary)" }}>
+          <button onClick={enviarEvaluacion} disabled={!rating} className="w-full rounded-[var(--border-radius-lg)] bg-green-700 py-3.5 text-sm font-medium text-white disabled:opacity-50">
+            Evaluar y cerrar
           </button>
         </div>
       )}

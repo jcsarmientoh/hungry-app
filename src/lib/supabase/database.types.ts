@@ -130,6 +130,7 @@ export type Database = {
           puerta_cerrada: boolean
           subdominio: string | null
           tipo: Database["public"]["Enums"]["tipo_establecimiento"]
+          tipos_cocina: string[]
           trial_inicio: string | null
           updated_at: string
           valet_parking: boolean
@@ -160,6 +161,7 @@ export type Database = {
           puerta_cerrada?: boolean
           subdominio?: string | null
           tipo: Database["public"]["Enums"]["tipo_establecimiento"]
+          tipos_cocina?: string[]
           trial_inicio?: string | null
           updated_at?: string
           valet_parking?: boolean
@@ -190,6 +192,7 @@ export type Database = {
           puerta_cerrada?: boolean
           subdominio?: string | null
           tipo?: Database["public"]["Enums"]["tipo_establecimiento"]
+          tipos_cocina?: string[]
           trial_inicio?: string | null
           updated_at?: string
           valet_parking?: boolean
