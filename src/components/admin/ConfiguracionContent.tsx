@@ -1,9 +1,27 @@
 "use client";
 
+import { IconInfoCircle } from "@tabler/icons-react";
 import { useState, type ReactNode } from "react";
 import { TopBar } from "@/components/admin/TopBar";
 import { Btn, Card, Toggle } from "@/components/admin/ui";
-import { ADMIN_INTEGRACIONES, ADMIN_LOG_CAMBIOS, ADMIN_USUARIOS } from "@/lib/admin-mock-data";
+
+const ADMIN_INTEGRACIONES = [
+  { nombre: "Wompi", desc: "Pasarela de pagos", estado: "pendiente" as const },
+  { nombre: "Mapbox", desc: "Mapas y geolocalización", estado: "pendiente" as const },
+  { nombre: "Claude API", desc: "Búsqueda con IA y generación de contenido", estado: "conectado" as const },
+  { nombre: "WhatsApp Business API", desc: "Notificaciones y avisos del día", estado: "pendiente" as const },
+  { nombre: "PostHog", desc: "Analítica de comportamiento", estado: "pendiente" as const },
+  { nombre: "Resend", desc: "Correos transaccionales", estado: "pendiente" as const },
+];
+
+function InfoBanner({ children }: { children: ReactNode }) {
+  return (
+    <div className="mb-3 flex items-center gap-1.5 rounded-lg p-2.5 text-[11px]" style={{ background: "#EFF6FF", color: "#1E3A5F" }}>
+      <IconInfoCircle size={14} className="flex-shrink-0" />
+      {children}
+    </div>
+  );
+}
 
 type TabId = "general" | "comisiones" | "notificaciones" | "integraciones" | "usuarios" | "idiomas" | "log" | "peligro";
 
@@ -45,7 +63,13 @@ function NumInput({ defaultValue, suffix }: { defaultValue: number; suffix?: str
   );
 }
 
-export function ConfiguracionContent() {
+export function ConfiguracionContent({
+  log,
+  usuarios,
+}: {
+  log: { texto: string; fecha: string }[];
+  usuarios: { id: string; nombre: string }[];
+}) {
   const [tab, setTab] = useState<TabId>("general");
   const [toggles, setToggles] = useState<Record<string, boolean>>({
     mantenimiento: false, registroAnfitriones: true, registroComensales: true, aprobacionManual: true, transferAuto: true,
@@ -75,6 +99,7 @@ export function ConfiguracionContent() {
         <div className="flex-1 overflow-y-auto">
           {tab === "general" && (
             <Card title="General">
+              <InfoBanner>Ilustrativo — no existe todavía una tabla de configuración global donde persistir esto.</InfoBanner>
               <SettingRow label="Nombre de la plataforma" desc="Se muestra en la app y correos"><input defaultValue="hungry." className="w-40 rounded-lg border px-2 py-1 text-xs outline-none" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }} /></SettingRow>
               <SettingRow label="Ciudad activa"><input defaultValue="Bogotá" className="w-40 rounded-lg border px-2 py-1 text-xs outline-none" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }} /></SettingRow>
               <SettingRow label="Correo de soporte"><input defaultValue="soporte@hungry.app" className="w-48 rounded-lg border px-2 py-1 text-xs outline-none" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }} /></SettingRow>
@@ -89,10 +114,9 @@ export function ConfiguracionContent() {
 
           {tab === "comisiones" && (
             <Card title="Comisiones">
-              <SettingRow label="Comisión plan Gratuito"><NumInput defaultValue={8} suffix="%" /></SettingRow>
-              <SettingRow label="Comisión plan Básico"><NumInput defaultValue={7} suffix="%" /></SettingRow>
-              <SettingRow label="Comisión plan Estándar"><NumInput defaultValue={5} suffix="%" /></SettingRow>
-              <SettingRow label="Comisión plan Pro"><NumInput defaultValue={4} suffix="%" /></SettingRow>
+              <InfoBanner>
+                La comisión por plan ya es real — edítala desde <a href="/admin/planes" className="font-medium underline">Planes y precios</a>. Lo demás en esta pestaña es ilustrativo.
+              </InfoBanner>
               <SettingRow label="Descuento mínimo permitido"><NumInput defaultValue={5} suffix="%" /></SettingRow>
               <SettingRow label="Descuento máximo permitido"><NumInput defaultValue={60} suffix="%" /></SettingRow>
               <SettingRow label="Descuento Premium comensal"><NumInput defaultValue={10} suffix="%" /></SettingRow>
@@ -104,6 +128,7 @@ export function ConfiguracionContent() {
 
           {tab === "notificaciones" && (
             <Card title="Notificaciones">
+              <InfoBanner>Ilustrativo — no hay motor de notificaciones push/email conectado todavía.</InfoBanner>
               {[
                 ["n1", "Nueva promo cerca del comensal"],
                 ["n2", "Recordatorio de racha semanal"],
@@ -140,18 +165,16 @@ export function ConfiguracionContent() {
           )}
 
           {tab === "usuarios" && (
-            <Card title="Usuarios admin" action={<Btn variant="primary">Invitar usuario</Btn>}>
+            <Card title="Usuarios admin">
+              <InfoBanner>Ilustrativo el botón de invitar — hoy un nuevo admin solo puede sumarse si aún no existe ninguno (ver /admin/registro).</InfoBanner>
               <div className="flex flex-col gap-2">
-                {ADMIN_USUARIOS.map((u) => (
+                {usuarios.map((u) => (
                   <div key={u.id} className="flex items-center gap-2.5 rounded-lg p-2.5" style={{ background: "var(--color-background-secondary)" }}>
                     <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-[11px] font-medium text-white" style={{ background: "#C8870A" }}>
-                      {u.nombre.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase()}
+                      {u.nombre.slice(0, 2).toUpperCase()}
                     </div>
-                    <div className="flex-1">
-                      <div className="text-xs font-medium">{u.nombre}</div>
-                      <div className="text-[11px]" style={{ color: "var(--color-text-secondary)" }}>{u.email}</div>
-                    </div>
-                    <span className="rounded-full px-2 py-0.5 text-[10px]" style={{ background: "#DBEAFE", color: "#1E40AF" }}>{u.rol}</span>
+                    <div className="flex-1 text-xs font-medium">{u.nombre}</div>
+                    <span className="rounded-full px-2 py-0.5 text-[10px]" style={{ background: "#DBEAFE", color: "#1E40AF" }}>Admin</span>
                   </div>
                 ))}
               </div>
@@ -160,6 +183,7 @@ export function ConfiguracionContent() {
 
           {tab === "idiomas" && (
             <Card title="Idiomas">
+              <InfoBanner>Ilustrativo — no hay tabla de configuración de idiomas todavía.</InfoBanner>
               <SettingRow label="Español" desc="Idioma por defecto"><Toggle on={toggles.es} onChange={t("es")} /></SettingRow>
               <SettingRow label="English"><Toggle on={toggles.en} onChange={t("en")} /></SettingRow>
               <SettingRow label="Português"><Toggle on={toggles.pt} onChange={t("pt")} /></SettingRow>
@@ -170,19 +194,24 @@ export function ConfiguracionContent() {
 
           {tab === "log" && (
             <Card title="Log de cambios">
-              <div className="flex flex-col gap-2">
-                {ADMIN_LOG_CAMBIOS.map((l, i) => (
-                  <div key={i} className="flex items-start gap-2 border-b py-2 text-[11px] last:border-b-0" style={{ borderColor: "var(--color-border-tertiary)" }}>
-                    <span className="w-16 flex-shrink-0" style={{ color: "var(--color-text-secondary)" }}>{l.hora}</span>
-                    <span><strong>{l.usuario}</strong> {l.texto}</span>
-                  </div>
-                ))}
-              </div>
+              {log.length === 0 ? (
+                <p className="py-6 text-center text-xs" style={{ color: "var(--color-text-secondary)" }}>Sin cambios registrados todavía.</p>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {log.map((l, i) => (
+                    <div key={i} className="flex items-start gap-2 border-b py-2 text-[11px] last:border-b-0" style={{ borderColor: "var(--color-border-tertiary)" }}>
+                      <span className="w-24 flex-shrink-0" style={{ color: "var(--color-text-secondary)" }}>{l.fecha}</span>
+                      <span>{l.texto}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
           )}
 
           {tab === "peligro" && (
             <Card title="Zona de peligro" className="border-red-200">
+              <InfoBanner>Ilustrativo — ninguno de estos botones ejecuta una acción real todavía.</InfoBanner>
               <div className="flex flex-col gap-2.5">
                 <div className="flex items-center justify-between rounded-lg p-3" style={{ background: "#FEF2F2" }}>
                   <div>

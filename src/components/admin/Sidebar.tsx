@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   IconLayoutDashboard,
   IconBuildingStore,
@@ -13,7 +13,9 @@ import {
   IconMap,
   IconSettings,
   IconActivity,
+  IconLogout,
 } from "@tabler/icons-react";
+import { createClient } from "@/lib/supabase/client";
 
 const NAV = [
   {
@@ -43,8 +45,16 @@ const NAV = [
   },
 ];
 
-export function Sidebar() {
+export function Sidebar({ nombre }: { nombre: string }) {
   const pathname = usePathname();
+  const router = useRouter();
+
+  async function cerrarSesion() {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    router.push("/admin/login");
+    router.refresh();
+  }
 
   return (
     <aside className="flex flex-col" style={{ background: "#3B1A06" }}>
@@ -89,16 +99,19 @@ export function Sidebar() {
       <div className="p-4" style={{ borderTop: "0.5px solid rgba(255,255,255,.1)" }}>
         <div className="flex items-center gap-2">
           <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-[11px] font-medium text-white" style={{ background: "#C8870A" }}>
-            AD
+            {nombre.slice(0, 2).toUpperCase()}
           </div>
-          <div>
+          <div className="flex-1">
             <div className="text-[11px] font-medium" style={{ color: "rgba(255,255,255,.85)" }}>
-              Admin
+              {nombre}
             </div>
             <div className="text-[10px]" style={{ color: "rgba(255,255,255,.35)" }}>
               Servidor
             </div>
           </div>
+          <button onClick={cerrarSesion} className="flex-shrink-0" style={{ color: "rgba(255,255,255,.4)" }} title="Cerrar sesión">
+            <IconLogout size={15} />
+          </button>
         </div>
       </div>
     </aside>

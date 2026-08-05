@@ -63,9 +63,8 @@ create table zonas (
   activa boolean not null default true
 );
 
-insert into zonas (nombre, fase) values
-  ('Zona G', 1), ('Carrera 13', 1), ('Park Way', 1),
-  ('Chapinero Alto / Circunvalar', 1), ('Corredor NQS / Caracas', 1);
+-- Datos de zonas: ver supabase/seed.sql (usa ids fijos para poder referenciarlas
+-- desde establecimientos con ids también fijos).
 
 -- ══════════════════════════════════════════════════════════════
 -- ANFITRIONES / ESTABLECIMIENTOS (secciones 1.3, 2, 3.8, 3.9)

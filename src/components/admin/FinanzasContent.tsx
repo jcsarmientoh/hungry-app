@@ -1,38 +1,57 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { TopBar } from "@/components/admin/TopBar";
-import { Btn, Card, HorizTabs, Kpi, Select } from "@/components/admin/ui";
-import { ADMIN_INGRESOS_SEMANA, ADMIN_TRANSACCIONES, type AdminTransaccion } from "@/lib/admin-mock-data";
+import { Btn, Card, HorizTabs, Kpi } from "@/components/admin/ui";
+import type { AdminTransaccion } from "@/lib/queries-admin";
+import { marcarTransferidas } from "@/lib/queries-admin-client";
 
-type Tab = "todas" | "comisiones" | "premium" | "transferencias" | "pendientes";
+type Tab = "todas" | "confirmadas" | "pendientes" | "transferidas";
 
 function fmt(n: number) {
   return "$" + n.toLocaleString("es-CO");
 }
 
-const TIPO_LABEL: Record<string, string> = { comision: "Comisión", premium: "Premium", transferencia: "Transferencia", mensualidad: "Mensualidad" };
-const ESTADO_TONE: Record<string, { background: string; color: string }> = {
-  completado: { background: "#F0FDF4", color: "#166534" },
-  pendiente: { background: "#FFF7ED", color: "#92400E" },
-  fallido: { background: "#FEF2F2", color: "#991B1B" },
+const ESTADO_TONE: Record<string, { background: string; color: string; label: string }> = {
+  confirmada: { background: "#F0FDF4", color: "#166534", label: "Confirmada" },
+  pendiente: { background: "#FFF7ED", color: "#92400E", label: "Pendiente" },
+  expirada: { background: "#F3F4F6", color: "#6B7280", label: "Expirada" },
+  reportada: { background: "#FEF2F2", color: "#991B1B", label: "Reportada" },
 };
 
-export function FinanzasContent() {
+export function FinanzasContent({
+  transacciones,
+  resumen,
+  ingresosSemana,
+}: {
+  transacciones: AdminTransaccion[];
+  resumen: { ventasTotal: number; comisionesTotal: number; transferido: number; pendiente: number };
+  ingresosSemana: { semana: string; comisiones: number; enCurso: boolean }[];
+}) {
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>("todas");
-  const [mes, setMes] = useState("mayo");
+  const [transfiriendo, setTransfiriendo] = useState(false);
 
   const filtradas = useMemo(() => {
-    return ADMIN_TRANSACCIONES.filter((t: AdminTransaccion) => {
-      if (tab === "comisiones" && t.tipo !== "comision") return false;
-      if (tab === "premium" && t.tipo !== "premium") return false;
-      if (tab === "transferencias" && t.tipo !== "transferencia") return false;
-      if (tab === "pendientes" && t.estado !== "pendiente") return false;
+    return transacciones.filter((t) => {
+      if (tab === "confirmadas" && t.estado !== "confirmada") return false;
+      if (tab === "pendientes" && (t.estado !== "confirmada" || t.transferido)) return false;
+      if (tab === "transferidas" && !t.transferido) return false;
       return true;
     });
-  }, [tab]);
+  }, [transacciones, tab]);
 
-  const maxSemana = Math.max(...ADMIN_INGRESOS_SEMANA.map((s) => s.comisiones + s.premium + s.mensualidades));
+  const pendientesIds = transacciones.filter((t) => t.estado === "confirmada" && !t.transferido).map((t) => t.id);
+  const maxSemana = Math.max(1, ...ingresosSemana.map((s) => s.comisiones));
+
+  async function onTransferirPendientes() {
+    if (pendientesIds.length === 0) return;
+    setTransfiriendo(true);
+    await marcarTransferidas(pendientesIds);
+    setTransfiriendo(false);
+    router.refresh();
+  }
 
   return (
     <>
@@ -40,64 +59,45 @@ export function FinanzasContent() {
         title="Finanzas"
         right={
           <>
-            <Select value={mes} onChange={setMes} options={[{ value: "mayo", label: "Mayo 2025" }, { value: "abril", label: "Abril 2025" }, { value: "marzo", label: "Marzo 2025" }]} />
             <Btn>Exportar</Btn>
-            <Btn variant="primary">Transferir pendientes</Btn>
+            <Btn variant="primary" disabled={transfiriendo || pendientesIds.length === 0} onClick={onTransferirPendientes}>
+              Transferir pendientes {pendientesIds.length > 0 && `(${pendientesIds.length})`}
+            </Btn>
           </>
         }
       />
 
       <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto p-5">
         <div className="grid grid-cols-4 gap-2.5">
-          <Kpi label="Ingresos totales mayo" value="$9.8M" delta="↑ +$2.1M vs abril" />
-          <Kpi label="Comisiones sobre ventas" value="$6.8M" deltaTone="neutral" />
-          <Kpi label="Premium comensales" value="$2.9M" deltaTone="neutral" />
-          <Kpi label="MRR proyectado mes 3" value="$106M" sub="Cuando inicien mensualidades" />
-        </div>
-
-        <div className="rounded-xl border p-2.5 text-[11px]" style={{ background: "#EFF6FF", borderColor: "#BFDBFE", color: "#1E3A5F" }}>
-          Las mensualidades de anfitriones inician en el mes 3 (julio 2025) — hoy el ingreso viene de comisiones y Premium.
+          <Kpi label="Ventas del mes" value={fmt(resumen.ventasTotal)} deltaTone="neutral" />
+          <Kpi label="Comisiones del mes" value={fmt(resumen.comisionesTotal)} deltaTone="neutral" />
+          <Kpi label="Ya transferido" value={fmt(resumen.transferido)} deltaTone="neutral" />
+          <Kpi label="Pendiente de transferir" value={fmt(resumen.pendiente)} deltaTone={resumen.pendiente > 0 ? "down" : "neutral"} />
         </div>
 
         <div className="grid grid-cols-[1.4fr_1fr] gap-3.5">
-          <Card title="Ingresos por semana">
+          <Card title="Comisiones por semana">
             <div className="flex h-32 items-end gap-3">
-              {ADMIN_INGRESOS_SEMANA.map((s) => {
-                const total = s.comisiones + s.premium + s.mensualidades;
-                const h = (total / maxSemana) * 100;
+              {ingresosSemana.map((s) => {
+                const h = (s.comisiones / maxSemana) * 100;
                 return (
                   <div key={s.semana} className="flex flex-1 flex-col items-center gap-1.5">
-                    <div className="flex w-full flex-1 flex-col justify-end overflow-hidden rounded-t-md" style={{ height: "100%" }}>
-                      <div className="w-full" style={{ height: `${h}%`, opacity: s.enCurso ? 0.6 : 1 }}>
-                        <div className="h-full w-full" style={{ background: "linear-gradient(to top, #C8870A 0%, #C8870A " + (s.comisiones / total) * 100 + "%, #3B82F6 " + (s.comisiones / total) * 100 + "%, #3B82F6 100%)" }} />
-                      </div>
+                    <div className="flex w-full flex-1 flex-col justify-end" style={{ height: "100%" }}>
+                      <div className="w-full rounded-t-md" style={{ height: `${h}%`, background: "#C8870A", opacity: s.enCurso ? 0.6 : 1 }} />
                     </div>
                     <span className="text-[10px]" style={{ color: "var(--color-text-secondary)" }}>{s.semana}{s.enCurso ? " (en curso)" : ""}</span>
                   </div>
                 );
               })}
             </div>
-            <div className="mt-2.5 flex gap-3 text-[10px]" style={{ color: "var(--color-text-secondary)" }}>
-              <span><span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: "#C8870A" }} />Comisiones</span>
-              <span><span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: "#3B82F6" }} />Premium</span>
-            </div>
           </Card>
 
-          <Card title="Desglose de ingresos">
+          <Card title="Resumen del mes">
             <div className="flex flex-col gap-1.5 text-xs">
-              {[
-                ["Comisiones ventas", "$6.800.000 · 69%", undefined],
-                ["Premium comensales", "$2.989.800 · 31%", "#166534"],
-                ["Mensualidades anfitrión", "$0 · Mes 3", undefined],
-                ["Total mayo", "$9.789.800", undefined],
-                ["Transferido a anfitriones", "-$7.999.000", "#991B1B"],
-                ["Pendiente de transferir hoy", "$14.560", "#92400E"],
-              ].map(([label, val, color]) => (
-                <div key={label} className="flex items-center justify-between border-b py-1.5 last:border-b-0" style={{ borderColor: "var(--color-border-tertiary)" }}>
-                  <span style={{ color: "var(--color-text-secondary)" }}>{label}</span>
-                  <span className="font-medium" style={color ? { color } : undefined}>{val}</span>
-                </div>
-              ))}
+              <Row label="Ventas totales" value={fmt(resumen.ventasTotal)} />
+              <Row label="Comisiones ganadas" value={fmt(resumen.comisionesTotal)} color="#166534" />
+              <Row label="Transferido a anfitriones" value={fmt(resumen.transferido)} />
+              <Row label="Pendiente de transferir" value={fmt(resumen.pendiente)} color={resumen.pendiente > 0 ? "#92400E" : undefined} />
             </div>
           </Card>
         </div>
@@ -105,48 +105,58 @@ export function FinanzasContent() {
         <HorizTabs
           tabs={[
             { id: "todas", label: "Todas" },
-            { id: "comisiones", label: "Comisiones" },
-            { id: "premium", label: "Premium" },
-            { id: "transferencias", label: "Transferencias" },
-            { id: "pendientes", label: "Pendientes" },
+            { id: "confirmadas", label: "Confirmadas" },
+            { id: "pendientes", label: "Por transferir" },
+            { id: "transferidas", label: "Transferidas" },
           ]}
           active={tab}
           onChange={setTab}
         />
 
         <Card>
-          <table className="w-full border-collapse text-xs">
-            <thead>
-              <tr className="text-left" style={{ borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
-                {["Fecha/Hora", "Descripción", "Tipo", "Anfitrión/Comensal", "Venta", "Comisión BB", "Transferido", "Estado"].map((h) => (
-                  <th key={h} className="pb-2 pr-2 text-[10px] font-medium uppercase tracking-wide" style={{ color: "var(--color-text-secondary)" }}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtradas.map((t) => (
-                <tr key={t.id} style={{ borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
-                  <td className="py-2 pr-2" style={{ color: "var(--color-text-secondary)" }}>{t.fechaHora}</td>
-                  <td className="py-2 pr-2">{t.desc}</td>
-                  <td className="py-2 pr-2">{TIPO_LABEL[t.tipo]}</td>
-                  <td className="py-2 pr-2">{t.contraparte}</td>
-                  <td className="py-2 pr-2 font-medium">{t.venta > 0 ? fmt(t.venta) : "—"}</td>
-                  <td className="py-2 pr-2 font-medium" style={{ color: "#166534" }}>{t.comision > 0 ? fmt(t.comision) : "—"}</td>
-                  <td className="py-2 pr-2">{t.transferido > 0 ? fmt(t.transferido) : "—"}</td>
-                  <td className="py-2 pr-2">
-                    <span className="rounded-full px-2 py-0.5 text-[10px]" style={ESTADO_TONE[t.estado]}>
-                      {t.estado[0].toUpperCase() + t.estado.slice(1)}
-                    </span>
-                  </td>
+          {filtradas.length === 0 ? (
+            <p className="py-8 text-center text-xs" style={{ color: "var(--color-text-secondary)" }}>Sin transacciones que coincidan.</p>
+          ) : (
+            <table className="w-full border-collapse text-xs">
+              <thead>
+                <tr className="text-left" style={{ borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
+                  {["Fecha/Hora", "Promo", "Establecimiento", "Venta", "Comisión", "Transferido", "Estado"].map((h) => (
+                    <th key={h} className="pb-2 pr-2 text-[10px] font-medium uppercase tracking-wide" style={{ color: "var(--color-text-secondary)" }}>
+                      {h}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="mt-3 text-center text-[11px]" style={{ color: "var(--color-text-secondary)" }}>Página 1 de 48</div>
+              </thead>
+              <tbody>
+                {filtradas.map((t) => (
+                  <tr key={t.id} style={{ borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
+                    <td className="py-2 pr-2" style={{ color: "var(--color-text-secondary)" }}>{t.fechaHora}</td>
+                    <td className="py-2 pr-2">{t.desc}</td>
+                    <td className="py-2 pr-2">{t.contraparte}</td>
+                    <td className="py-2 pr-2 font-medium">{fmt(t.venta)}</td>
+                    <td className="py-2 pr-2 font-medium" style={{ color: "#166534" }}>{fmt(t.comision)}</td>
+                    <td className="py-2 pr-2">{t.transferido ? "✓" : "—"}</td>
+                    <td className="py-2 pr-2">
+                      <span className="rounded-full px-2 py-0.5 text-[10px]" style={ESTADO_TONE[t.estado]}>
+                        {ESTADO_TONE[t.estado]?.label ?? t.estado}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </Card>
       </div>
     </>
+  );
+}
+
+function Row({ label, value, color }: { label: string; value: string; color?: string }) {
+  return (
+    <div className="flex items-center justify-between border-b py-1.5 last:border-b-0" style={{ borderColor: "var(--color-border-tertiary)" }}>
+      <span style={{ color: "var(--color-text-secondary)" }}>{label}</span>
+      <span className="font-medium" style={color ? { color } : undefined}>{value}</span>
+    </div>
   );
 }

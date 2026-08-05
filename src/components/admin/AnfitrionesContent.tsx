@@ -1,49 +1,66 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { TopBar } from "@/components/admin/TopBar";
-import { Btn, Card, PlanBadge, SearchInput, Select, StatusDot } from "@/components/admin/ui";
-import { ADMIN_ANFITRIONES, type AdminAnfitrion } from "@/lib/admin-mock-data";
+import { Btn, Card, PlanBadge, SearchInput, Select } from "@/components/admin/ui";
+import type { AdminAnfitrion } from "@/lib/queries-admin";
+import { aplicarSancion, reactivarEstablecimiento } from "@/lib/queries-admin-client";
 
 function fmt(n: number) {
   return "$" + n.toLocaleString("es-CO");
 }
 
-const ESTADO_LABEL: Record<string, string> = { activo: "Activo", moroso: "Moroso", suspension: "Suspendido", trial: "Trial" };
-
-export function AnfitrionesContent() {
+export function AnfitrionesContent({ anfitriones }: { anfitriones: AdminAnfitrion[] }) {
+  const router = useRouter();
   const [q, setQ] = useState("");
-  const [plan, setPlan] = useState<"todos" | AdminAnfitrion["plan"]>("todos");
-  const [estado, setEstado] = useState<"todos" | AdminAnfitrion["estado"]>("todos");
-  const [sel, setSel] = useState<AdminAnfitrion | null>(null);
+  const [plan, setPlan] = useState<"todos" | string>("todos");
+  const [estado, setEstado] = useState<"todos" | "activo" | "suspendido">("todos");
+  const [selId, setSelId] = useState<string | null>(null);
+  const [procesando, setProcesando] = useState(false);
+
+  const sel = anfitriones.find((a) => a.id === selId) ?? null;
 
   const filtrados = useMemo(() => {
-    return ADMIN_ANFITRIONES.filter((a) => {
+    return anfitriones.filter((a) => {
       if (plan !== "todos" && a.plan !== plan) return false;
-      if (estado !== "todos" && a.estado !== estado) return false;
-      if (q && !`${a.nombre} ${a.zona} ${a.subdominio}`.toLowerCase().includes(q.toLowerCase())) return false;
+      if (estado === "activo" && !a.activo) return false;
+      if (estado === "suspendido" && a.activo) return false;
+      if (q && !`${a.nombre} ${a.zona} ${a.subdominio ?? ""}`.toLowerCase().includes(q.toLowerCase())) return false;
       return true;
     });
-  }, [q, plan, estado]);
+  }, [anfitriones, q, plan, estado]);
+
+  async function onAdvertencia() {
+    if (!sel) return;
+    setProcesando(true);
+    await aplicarSancion(sel.id, "advertencia", "Advertencia aplicada desde el panel admin.", sel.nombre);
+    setProcesando(false);
+    router.refresh();
+  }
+
+  async function onSuspender() {
+    if (!sel) return;
+    setProcesando(true);
+    await aplicarSancion(sel.id, "suspension", "Suspendido desde el panel admin.", sel.nombre);
+    setProcesando(false);
+    router.refresh();
+  }
+
+  async function onReactivar() {
+    if (!sel) return;
+    setProcesando(true);
+    await reactivarEstablecimiento(sel.id, sel.nombre);
+    setProcesando(false);
+    router.refresh();
+  }
 
   return (
     <>
-      <TopBar
-        title="Anfitriones"
-        right={
-          <>
-            <Btn>Exportar</Btn>
-            <Btn variant="primary">Nuevo anfitrión</Btn>
-          </>
-        }
-      />
+      <TopBar title="Anfitriones" right={<Btn>Exportar</Btn>} />
 
       <div className="flex flex-1 overflow-hidden">
         <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto p-5">
-          <div className="flex items-center gap-2 rounded-xl border p-2.5 text-[11px]" style={{ background: "#EFF6FF", borderColor: "#BFDBFE", color: "#1E3A5F" }}>
-            12 perfiles pendientes de aprobación · <button className="font-medium underline">Revisar</button>
-          </div>
-
           <div className="flex flex-wrap items-center gap-2">
             <SearchInput value={q} onChange={setQ} placeholder="Buscar por nombre, zona o subdominio..." />
             <Select
@@ -63,59 +80,61 @@ export function AnfitrionesContent() {
               options={[
                 { value: "todos", label: "Todos los estados" },
                 { value: "activo", label: "Activo" },
-                { value: "trial", label: "Trial" },
-                { value: "moroso", label: "Moroso" },
-                { value: "suspension", label: "Suspendido" },
+                { value: "suspendido", label: "Suspendido" },
               ]}
             />
             <span className="ml-auto text-[11px]" style={{ color: "var(--color-text-secondary)" }}>
-              {filtrados.length} de {ADMIN_ANFITRIONES.length}
+              {filtrados.length} de {anfitriones.length}
             </span>
           </div>
 
           <Card>
-            <table className="w-full border-collapse text-xs">
-              <thead>
-                <tr className="text-left" style={{ borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
-                  {["Establecimiento", "Zona", "Plan", "Estado", "Registro", "Ventas/mes", "Comisión", "Sanciones"].map((h) => (
-                    <th key={h} className="pb-2 pr-2 text-[10px] font-medium uppercase tracking-wide" style={{ color: "var(--color-text-secondary)" }}>
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {filtrados.map((a) => (
-                  <tr
-                    key={a.id}
-                    onClick={() => setSel(a)}
-                    className="cursor-pointer"
-                    style={{ borderBottom: "0.5px solid var(--color-border-tertiary)", background: sel?.id === a.id ? "#FFFBEB" : undefined }}
-                  >
-                    <td className="py-2 pr-2">
-                      <div className="font-medium">{a.nombre}</div>
-                      <div className="text-[10px]" style={{ color: "var(--color-text-secondary)" }}>{a.tipo}</div>
-                    </td>
-                    <td className="py-2 pr-2">{a.zona}</td>
-                    <td className="py-2 pr-2"><PlanBadge plan={a.plan} /></td>
-                    <td className="py-2 pr-2">
-                      <StatusDot tone={a.estado} />
-                      {ESTADO_LABEL[a.estado]}
-                    </td>
-                    <td className="py-2 pr-2" style={{ color: "var(--color-text-secondary)" }}>{a.registro}</td>
-                    <td className="py-2 pr-2 font-medium">{fmt(a.ventasMes)}</td>
-                    <td className="py-2 pr-2 font-medium" style={{ color: "#166534" }}>{fmt(a.comisionMes)}</td>
-                    <td className="py-2 pr-2">
-                      {a.sanciones.length > 0 ? (
-                        <span className="rounded-full px-2 py-0.5 text-[10px]" style={{ background: "#FEF2F2", color: "#991B1B" }}>{a.sanciones.length}</span>
-                      ) : (
-                        <span style={{ color: "var(--color-text-secondary)" }}>—</span>
-                      )}
-                    </td>
+            {filtrados.length === 0 ? (
+              <p className="py-8 text-center text-xs" style={{ color: "var(--color-text-secondary)" }}>Sin anfitriones que coincidan.</p>
+            ) : (
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="text-left" style={{ borderBottom: "0.5px solid var(--color-border-tertiary)" }}>
+                    {["Establecimiento", "Zona", "Plan", "Estado", "Registro", "Ventas/mes", "Comisión", "Sanciones"].map((h) => (
+                      <th key={h} className="pb-2 pr-2 text-[10px] font-medium uppercase tracking-wide" style={{ color: "var(--color-text-secondary)" }}>
+                        {h}
+                      </th>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {filtrados.map((a) => (
+                    <tr
+                      key={a.id}
+                      onClick={() => setSelId(a.id)}
+                      className="cursor-pointer"
+                      style={{ borderBottom: "0.5px solid var(--color-border-tertiary)", background: selId === a.id ? "#FFFBEB" : undefined }}
+                    >
+                      <td className="py-2 pr-2">
+                        <div className="font-medium">{a.nombre}</div>
+                        <div className="text-[10px]" style={{ color: "var(--color-text-secondary)" }}>{a.tipo}</div>
+                      </td>
+                      <td className="py-2 pr-2">{a.zona}</td>
+                      <td className="py-2 pr-2"><PlanBadge plan={a.plan} /></td>
+                      <td className="py-2 pr-2">
+                        <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full" style={{ background: a.activo ? "#22C55E" : "#EF4444" }} />
+                        {a.activo ? "Activo" : "Suspendido"}
+                      </td>
+                      <td className="py-2 pr-2" style={{ color: "var(--color-text-secondary)" }}>{a.registro}</td>
+                      <td className="py-2 pr-2 font-medium">{fmt(a.ventasMes)}</td>
+                      <td className="py-2 pr-2 font-medium" style={{ color: "#166534" }}>{fmt(a.comisionMes)}</td>
+                      <td className="py-2 pr-2">
+                        {a.sanciones.length > 0 ? (
+                          <span className="rounded-full px-2 py-0.5 text-[10px]" style={{ background: "#FEF2F2", color: "#991B1B" }}>{a.sanciones.length}</span>
+                        ) : (
+                          <span style={{ color: "var(--color-text-secondary)" }}>—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </Card>
         </div>
 
@@ -126,7 +145,7 @@ export function AnfitrionesContent() {
                 <div className="font-medium">{sel.nombre}</div>
                 <div className="text-[11px]" style={{ color: "var(--color-text-secondary)" }}>{sel.tipo} · {sel.zona}</div>
               </div>
-              <button onClick={() => setSel(null)} className="text-xs" style={{ color: "var(--color-text-secondary)" }}>✕</button>
+              <button onClick={() => setSelId(null)} className="text-xs" style={{ color: "var(--color-text-secondary)" }}>✕</button>
             </div>
 
             <div className="mb-3 grid grid-cols-2 gap-2">
@@ -150,11 +169,17 @@ export function AnfitrionesContent() {
 
             <div className="mb-3 flex flex-col gap-1.5 text-[11px]">
               <Row label="Plan" value={<PlanBadge plan={sel.plan} />} />
-              <Row label="Estado" value={<>
-                <StatusDot tone={sel.estado} />{ESTADO_LABEL[sel.estado]}
-              </>} />
+              <Row
+                label="Estado"
+                value={
+                  <>
+                    <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full" style={{ background: sel.activo ? "#22C55E" : "#EF4444" }} />
+                    {sel.activo ? "Activo" : "Suspendido"}
+                  </>
+                }
+              />
               <Row label="Registro" value={sel.registro} />
-              <Row label="Subdominio" value={`${sel.subdominio}.hungry.app`} />
+              <Row label="Subdominio" value={sel.subdominio ? `${sel.subdominio}.hungry.app` : "—"} />
               {sel.trialHasta && <Row label="Trial gratis hasta" value={sel.trialHasta} />}
             </div>
 
@@ -173,10 +198,12 @@ export function AnfitrionesContent() {
             )}
 
             <div className="flex flex-col gap-1.5">
-              <Btn className="w-full justify-center">Ver perfil público</Btn>
-              <Btn className="w-full justify-center">Aplicar advertencia</Btn>
-              <Btn variant="danger" className="w-full justify-center">Suspender temporalmente</Btn>
-              <Btn className="w-full justify-center">Contactar anfitrión</Btn>
+              <Btn className="w-full justify-center" disabled={procesando} onClick={onAdvertencia}>Aplicar advertencia</Btn>
+              {sel.activo ? (
+                <Btn variant="danger" className="w-full justify-center" disabled={procesando} onClick={onSuspender}>Suspender</Btn>
+              ) : (
+                <Btn variant="primary" className="w-full justify-center" disabled={procesando} onClick={onReactivar}>Reactivar</Btn>
+              )}
             </div>
           </div>
         )}

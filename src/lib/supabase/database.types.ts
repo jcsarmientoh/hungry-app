@@ -34,9 +34,32 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_log: {
+        Row: {
+          admin_id: string
+          created_at: string
+          id: string
+          texto: string
+        }
+        Insert: {
+          admin_id: string
+          created_at?: string
+          id?: string
+          texto: string
+        }
+        Update: {
+          admin_id?: string
+          created_at?: string
+          id?: string
+          texto?: string
+        }
+        Relationships: []
+      }
       comensales: {
         Row: {
           created_at: string
+          email: string | null
+          es_admin: boolean
           id: string
           idioma: string
           nombre: string | null
@@ -48,6 +71,8 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          email?: string | null
+          es_admin?: boolean
           id: string
           idioma?: string
           nombre?: string | null
@@ -59,6 +84,8 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          email?: string | null
+          es_admin?: boolean
           id?: string
           idioma?: string
           nombre?: string | null
@@ -75,6 +102,7 @@ export type Database = {
           created_at: string
           es_portada: boolean
           establecimiento_id: string
+          estado: string
           id: string
           nivel: number
           url: string
@@ -83,6 +111,7 @@ export type Database = {
           created_at?: string
           es_portada?: boolean
           establecimiento_id: string
+          estado?: string
           id?: string
           nivel?: number
           url: string
@@ -91,6 +120,7 @@ export type Database = {
           created_at?: string
           es_portada?: boolean
           establecimiento_id?: string
+          estado?: string
           id?: string
           nivel?: number
           url?: string
@@ -229,6 +259,7 @@ export type Database = {
           compra_verificada: boolean
           created_at: string
           establecimiento_id: string
+          estado: Database["public"]["Enums"]["estado_evaluacion"]
           estrellas: number
           id: string
           moderada: boolean
@@ -243,6 +274,7 @@ export type Database = {
           compra_verificada?: boolean
           created_at?: string
           establecimiento_id: string
+          estado?: Database["public"]["Enums"]["estado_evaluacion"]
           estrellas: number
           id?: string
           moderada?: boolean
@@ -257,6 +289,7 @@ export type Database = {
           compra_verificada?: boolean
           created_at?: string
           establecimiento_id?: string
+          estado?: Database["public"]["Enums"]["estado_evaluacion"]
           estrellas?: number
           id?: string
           moderada?: boolean
@@ -315,6 +348,38 @@ export type Database = {
           },
           {
             foreignKeyName: "favoritos_establecimiento_id_fkey"
+            columns: ["establecimiento_id"]
+            isOneToOne: false
+            referencedRelation: "establecimientos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      picks_editoriales: {
+        Row: {
+          caption: string
+          created_at: string
+          establecimiento_id: string
+          id: string
+          orden: number
+        }
+        Insert: {
+          caption: string
+          created_at?: string
+          establecimiento_id: string
+          id?: string
+          orden?: number
+        }
+        Update: {
+          caption?: string
+          created_at?: string
+          establecimiento_id?: string
+          id?: string
+          orden?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "picks_editoriales_establecimiento_id_fkey"
             columns: ["establecimiento_id"]
             isOneToOne: false
             referencedRelation: "establecimientos"
@@ -491,6 +556,7 @@ export type Database = {
           id: string
           motivo: string
           numero_vez: number
+          tipo: string
         }
         Insert: {
           created_at?: string
@@ -499,6 +565,7 @@ export type Database = {
           id?: string
           motivo: string
           numero_vez: number
+          tipo?: string
         }
         Update: {
           created_at?: string
@@ -507,6 +574,7 @@ export type Database = {
           id?: string
           motivo?: string
           numero_vez?: number
+          tipo?: string
         }
         Relationships: [
           {
@@ -534,6 +602,8 @@ export type Database = {
           promo_id: string | null
           reportada_at: string | null
           tiempo_limite_minutos: number
+          transferida_at: string | null
+          transferido: boolean
           valor_empaque: number
         }
         Insert: {
@@ -551,6 +621,8 @@ export type Database = {
           promo_id?: string | null
           reportada_at?: string | null
           tiempo_limite_minutos?: number
+          transferida_at?: string | null
+          transferido?: boolean
           valor_empaque?: number
         }
         Update: {
@@ -568,6 +640,8 @@ export type Database = {
           promo_id?: string | null
           reportada_at?: string | null
           tiempo_limite_minutos?: number
+          transferida_at?: string | null
+          transferido?: boolean
           valor_empaque?: number
         }
         Relationships: [
@@ -597,20 +671,26 @@ export type Database = {
       zonas: {
         Row: {
           activa: boolean
+          estado: string
           fase: number
           id: string
+          meta_anfitriones: number
           nombre: string
         }
         Insert: {
           activa?: boolean
+          estado?: string
           fase?: number
           id?: string
+          meta_anfitriones?: number
           nombre: string
         }
         Update: {
           activa?: boolean
+          estado?: string
           fase?: number
           id?: string
+          meta_anfitriones?: number
           nombre?: string
         }
         Relationships: []
@@ -620,9 +700,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      any_admin_exists: { Args: never; Returns: boolean }
+      is_admin: { Args: never; Returns: boolean }
     }
     Enums: {
+      estado_evaluacion: "pendiente" | "publicada" | "oculta" | "reportada"
       estado_transaccion: "pendiente" | "confirmada" | "expirada" | "reportada"
       metodo_pago:
         | "nequi"
@@ -780,6 +862,7 @@ export const Constants = {
   },
   public: {
     Enums: {
+      estado_evaluacion: ["pendiente", "publicada", "oculta", "reportada"],
       estado_transaccion: ["pendiente", "confirmada", "expirada", "reportada"],
       metodo_pago: [
         "nequi",
