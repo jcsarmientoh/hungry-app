@@ -21,13 +21,13 @@ const MULTISEDE = [
   { n: "5 o más", off: "25% off", destacado: true },
 ];
 
-export function SuscripcionContent({ establecimiento, planes }: { establecimiento: MiEstablecimiento; planes: PlanRow[] }) {
+export function SuscripcionContent({ establecimiento, planes, trialDiasGratis }: { establecimiento: MiEstablecimiento; planes: PlanRow[]; trialDiasGratis: number }) {
   const router = useRouter();
   const [tab, setTab] = useState<TabId>("planes");
   const [cambiando, setCambiando] = useState<string | null>(null);
 
   const diasTrial = establecimiento.trialInicio
-    ? Math.max(0, 60 - Math.floor((Date.now() - new Date(establecimiento.trialInicio).getTime()) / 86400000))
+    ? Math.max(0, trialDiasGratis - Math.floor((Date.now() - new Date(establecimiento.trialInicio).getTime()) / 86400000))
     : null;
 
   async function onCambiarPlan(planId: string) {

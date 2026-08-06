@@ -115,3 +115,10 @@ export async function cambiarEstadoZona(zonaId: string, estado: string, nombreZo
   if (!error) await registrarLog(`cambió el estado de la zona ${nombreZona} a ${estado}.`);
   return { error };
 }
+
+export async function actualizarConfig(key: string, value: unknown, descripcion: string) {
+  const supabase = createClient();
+  const { error } = await supabase.from("app_config").upsert({ key, value: value as never });
+  if (!error) await registrarLog(`cambió ${descripcion}.`);
+  return { error };
+}

@@ -1,4 +1,5 @@
 import { PerfilContent } from "@/components/comensal/PerfilContent";
+import { getAppConfig } from "@/lib/queries-config";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -9,8 +10,10 @@ export default async function PerfilPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
+  const config = await getAppConfig();
+
   if (!user) {
-    return <PerfilContent comensal={null} />;
+    return <PerfilContent comensal={null} premiumPrecioMensual={config.premiumPrecioMensual} />;
   }
 
   const { data: comensal } = await supabase
@@ -26,6 +29,7 @@ export default async function PerfilPage() {
         nombre: comensal?.nombre || user.email?.split("@")[0] || "Comensal",
         premium: comensal?.premium ?? false,
       }}
+      premiumPrecioMensual={config.premiumPrecioMensual}
     />
   );
 }

@@ -168,3 +168,33 @@ export async function confirmarEntregaQR(transaccionId: string) {
   if (!data) return { error: new Error("No se pudo confirmar: la transacción no existe o no pertenece a tu negocio.") };
   return { error: null };
 }
+
+export async function subirFoto(establecimientoId: string, file: File) {
+  const supabase = createClient();
+  const path = `${establecimientoId}/${crypto.randomUUID()}-${file.name}`;
+
+  const { error: uploadError } = await supabase.storage.from("establecimiento-fotos").upload(path, file);
+  if (uploadError) return { error: uploadError };
+
+  const { data: publicUrlData } = supabase.storage.from("establecimiento-fotos").getPublicUrl(path);
+
+  const { error: insertError } = await supabase.from("establecimiento_fotos").insert({
+    establecimiento_id: establecimientoId,
+    url: publicUrlData.publicUrl,
+    estado: "pendiente",
+  });
+  if (insertError) {
+    await supabase.storage.from("establecimiento-fotos").remove([path]);
+    return { error: insertError };
+  }
+
+  return { error: null };
+}
+
+export async function eliminarFoto(id: string, path: string) {
+  const supabase = createClient();
+  if (path) await supabase.storage.from("establecimiento-fotos").remove([path]);
+  const { error } = await supabase.from("establecimiento_fotos").delete().eq("id", id);
+  if (error) console.error("eliminarFoto:", error);
+  return { error };
+}

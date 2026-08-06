@@ -1,5 +1,5 @@
 import { NegocioContent } from "@/components/anfitrion/NegocioContent";
-import { getMiEstablecimiento } from "@/lib/queries-anfitrion";
+import { getMiEstablecimiento, getMisFotos } from "@/lib/queries-anfitrion";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -12,5 +12,7 @@ export default async function MiNegocioPage() {
   const establecimiento = await getMiEstablecimiento(user!.id);
   if (!establecimiento) return null;
 
-  return <NegocioContent establecimiento={establecimiento} />;
+  const fotos = await getMisFotos(establecimiento.id);
+
+  return <NegocioContent establecimiento={establecimiento} fotos={fotos} />;
 }

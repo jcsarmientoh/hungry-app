@@ -38,7 +38,7 @@ export interface ComensalPerfil {
   premium: boolean;
 }
 
-export function PerfilContent({ comensal }: { comensal: ComensalPerfil | null }) {
+export function PerfilContent({ comensal, premiumPrecioMensual }: { comensal: ComensalPerfil | null; premiumPrecioMensual: number }) {
   const router = useRouter();
 
   async function cerrarSesion() {
@@ -171,7 +171,7 @@ export function PerfilContent({ comensal }: { comensal: ComensalPerfil | null })
             ))}
           </div>
           <button className="w-full rounded-[var(--border-radius-md)] bg-[#C8870A] py-2.5 text-[13px] font-medium text-white">
-            Activar Premium por $9.900/mes →
+            Activar Premium por ${premiumPrecioMensual.toLocaleString("es-CO")}/mes →
           </button>
         </div>
       )}

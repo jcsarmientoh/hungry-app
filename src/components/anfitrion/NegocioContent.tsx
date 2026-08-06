@@ -1,11 +1,12 @@
 "use client";
 
-import { IconEye, IconDeviceFloppy, IconPlus, IconCamera, IconSparkles, IconCopy, IconDownload, IconInfoCircle } from "@tabler/icons-react";
-import { useState } from "react";
+import { IconEye, IconDeviceFloppy, IconCamera, IconSparkles, IconCopy, IconDownload, IconInfoCircle, IconX } from "@tabler/icons-react";
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { TopBar } from "@/components/anfitrion/TopBar";
 import { Btn, Card, HorizTabs, Toggle } from "@/components/anfitrion/ui";
-import type { MiEstablecimiento } from "@/lib/queries-anfitrion";
-import { actualizarEstablecimiento } from "@/lib/queries-anfitrion-client";
+import type { FotoEstablecimiento, MiEstablecimiento } from "@/lib/queries-anfitrion";
+import { actualizarEstablecimiento, eliminarFoto, subirFoto } from "@/lib/queries-anfitrion-client";
 import type { Database } from "@/lib/supabase/database.types";
 
 type TipoEstablecimiento = Database["public"]["Enums"]["tipo_establecimiento"];
@@ -25,10 +26,34 @@ const IDIOMAS = ["Español", "English", "Português", "Français", "Italiano", "
 
 type TabId = "info" | "fotos" | "horarios" | "servicios" | "subdominio";
 
-export function NegocioContent({ establecimiento }: { establecimiento: MiEstablecimiento }) {
+export function NegocioContent({ establecimiento, fotos }: { establecimiento: MiEstablecimiento; fotos: FotoEstablecimiento[] }) {
+  const router = useRouter();
   const [tab, setTab] = useState<TabId>("info");
   const [guardando, setGuardando] = useState(false);
   const [guardado, setGuardado] = useState(false);
+  const [subiendo, setSubiendo] = useState(false);
+  const [errorFoto, setErrorFoto] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  async function onSubirFoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setErrorFoto(null);
+    setSubiendo(true);
+    const { error } = await subirFoto(establecimiento.id, file);
+    setSubiendo(false);
+    if (error) {
+      setErrorFoto(error.message);
+      return;
+    }
+    router.refresh();
+  }
+
+  async function onEliminarFoto(f: FotoEstablecimiento) {
+    await eliminarFoto(f.id, f.path);
+    router.refresh();
+  }
 
   const [nombre, setNombre] = useState(establecimiento.nombre);
   const [descripcion, setDescripcion] = useState(establecimiento.descripcion ?? "");
@@ -178,27 +203,65 @@ export function NegocioContent({ establecimiento }: { establecimiento: MiEstable
           <div className="flex flex-col gap-3.5">
             <div className="flex items-center gap-1.5 rounded-lg p-2.5 text-[11px]" style={{ background: "#EFF6FF", color: "#1E40AF" }}>
               <IconInfoCircle size={14} className="flex-shrink-0" />
-              La subida real de fotos requiere Supabase Storage — todavía no está conectada. Esto es una vista previa de cómo se vería.
+              Cada foto que subes queda pendiente hasta que el equipo de hungry. la aprueba — solo entonces se ve en tu perfil público.
             </div>
-            <Card title="Fotos del local">
-              <div className="grid grid-cols-4 gap-2">
-                <FotoSlotAdd label="Agregar" />
-                <FotoSlotAdd label="Agregar" />
-                <FotoSlotAdd label="Agregar" />
-              </div>
-            </Card>
+
+            <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={onSubirFoto} />
+
             <Card
-              title="Fotos de platos"
+              title="Fotos del local"
               action={
-                <Btn variant="primary">
+                <Btn variant="primary" disabled={subiendo} onClick={() => fileInputRef.current?.click()}>
+                  <IconCamera size={12} /> {subiendo ? "Subiendo..." : "Subir foto"}
+                </Btn>
+              }
+            >
+              {errorFoto && <p className="mb-2 text-xs text-red-600">{errorFoto}</p>}
+              {fotos.length === 0 ? (
+                <p className="py-6 text-center text-xs" style={{ color: "var(--color-text-secondary)" }}>
+                  Todavía no has subido fotos.
+                </p>
+              ) : (
+                <div className="grid grid-cols-4 gap-2">
+                  {fotos.map((f) => (
+                    <div key={f.id} className="group relative aspect-square overflow-hidden rounded-lg border" style={{ borderColor: "var(--color-border-tertiary)" }}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={f.url} alt="" className="h-full w-full object-cover" />
+                      <span
+                        className="absolute left-1 top-1 rounded-full px-1.5 py-0.5 text-[9px] font-medium"
+                        style={
+                          f.estado === "aprobado"
+                            ? { background: "#F0FDF4", color: "#166534" }
+                            : f.estado === "rechazado"
+                              ? { background: "#FEF2F2", color: "#991B1B" }
+                              : { background: "#FFFBEB", color: "#92400E" }
+                        }
+                      >
+                        {f.estado === "aprobado" ? "Aprobada" : f.estado === "rechazado" ? "Rechazada" : "Pendiente"}
+                      </span>
+                      <button
+                        onClick={() => onEliminarFoto(f)}
+                        className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/50 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                      >
+                        <IconX size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+
+            <Card
+              title="Generación de fotos con IA"
+              action={
+                <Btn>
                   <IconSparkles size={12} /> Generar con IA ↗
                 </Btn>
               }
             >
-              <div className="grid grid-cols-4 gap-2">
-                <FotoSlotAdd label="Subir foto" icon={<IconCamera size={20} />} />
-                <FotoSlotAdd label="Generar con IA" icon={<IconSparkles size={20} />} highlight />
-              </div>
+              <p className="py-4 text-center text-xs" style={{ color: "var(--color-text-secondary)" }}>
+                Ilustrativo — la generación de fotos con IA no está conectada todavía.
+              </p>
             </Card>
           </div>
         )}
@@ -305,14 +368,3 @@ function ServicioRow({ label, desc, on, onChange, last }: { label: string; desc:
   );
 }
 
-function FotoSlotAdd({ label, icon, highlight }: { label: string; icon?: React.ReactNode; highlight?: boolean }) {
-  return (
-    <button
-      className="flex aspect-square flex-col items-center justify-center gap-1 rounded-lg border text-[11px]"
-      style={highlight ? { borderColor: "#C8870A", color: "#C8870A" } : { borderColor: "var(--color-border-tertiary)", color: "var(--color-text-secondary)", background: "var(--color-background-secondary)" }}
-    >
-      {icon ?? <IconPlus size={20} />}
-      <span>{label}</span>
-    </button>
-  );
-}

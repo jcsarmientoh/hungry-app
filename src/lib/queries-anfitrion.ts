@@ -284,3 +284,31 @@ export async function getHistorialVentas(establecimientoId: string): Promise<Ven
     estado: t.estado,
   }));
 }
+
+export interface FotoEstablecimiento {
+  id: string;
+  url: string;
+  estado: string;
+  path: string;
+}
+
+export async function getMisFotos(establecimientoId: string): Promise<FotoEstablecimiento[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("establecimiento_fotos")
+    .select("id, url, estado")
+    .eq("establecimiento_id", establecimientoId)
+    .order("created_at", { ascending: false });
+
+  if (error || !data) {
+    console.error("getMisFotos:", error);
+    return [];
+  }
+
+  return data.map((f) => ({
+    id: f.id,
+    url: f.url,
+    estado: f.estado,
+    path: f.url.split(`/establecimiento-fotos/`)[1] ?? "",
+  }));
+}

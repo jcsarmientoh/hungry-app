@@ -2,8 +2,11 @@
 
 import { IconInfoCircle } from "@tabler/icons-react";
 import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { TopBar } from "@/components/admin/TopBar";
 import { Btn, Card, Toggle } from "@/components/admin/ui";
+import type { AppConfig } from "@/lib/queries-config";
+import { actualizarConfig } from "@/lib/queries-admin-client";
 
 const ADMIN_INTEGRACIONES = [
   { nombre: "Wompi", desc: "Pasarela de pagos", estado: "pendiente" as const },
@@ -66,17 +69,47 @@ function NumInput({ defaultValue, suffix }: { defaultValue: number; suffix?: str
 export function ConfiguracionContent({
   log,
   usuarios,
+  config,
 }: {
   log: { texto: string; fecha: string }[];
   usuarios: { id: string; nombre: string }[];
+  config: AppConfig;
 }) {
+  const router = useRouter();
   const [tab, setTab] = useState<TabId>("general");
   const [toggles, setToggles] = useState<Record<string, boolean>>({
-    mantenimiento: false, registroAnfitriones: true, registroComensales: true, aprobacionManual: true, transferAuto: true,
+    mantenimiento: false, aprobacionManual: true, transferAuto: true,
     n1: true, n2: true, n3: false, n4: true, n5: true, n6: false, n7: true, n8: true, n9: false,
     es: true, en: true, pt: false, fr: false, ia: true,
   });
   const t = (key: string) => (v: boolean) => setToggles((prev) => ({ ...prev, [key]: v }));
+
+  const [trialDias, setTrialDias] = useState(String(config.trialDiasGratis));
+  const [premiumPrecio, setPremiumPrecio] = useState(String(config.premiumPrecioMensual));
+  const [guardandoConfig, setGuardandoConfig] = useState<string | null>(null);
+
+  async function onToggleRegistro(key: "registro_anfitriones_abierto" | "registro_comensales_abierto", value: boolean, descripcion: string) {
+    await actualizarConfig(key, value, descripcion);
+    router.refresh();
+  }
+
+  async function onGuardarTrial() {
+    const n = Number(trialDias);
+    if (Number.isNaN(n)) return;
+    setGuardandoConfig("trial");
+    await actualizarConfig("trial_dias_gratis", n, `los días de trial gratis a ${n}`);
+    setGuardandoConfig(null);
+    router.refresh();
+  }
+
+  async function onGuardarPremium() {
+    const n = Number(premiumPrecio);
+    if (Number.isNaN(n)) return;
+    setGuardandoConfig("premium");
+    await actualizarConfig("premium_precio_mensual", n, `el precio de Premium comensal a $${n}`);
+    setGuardandoConfig(null);
+    router.refresh();
+  }
 
   return (
     <>
@@ -98,32 +131,60 @@ export function ConfiguracionContent({
 
         <div className="flex-1 overflow-y-auto">
           {tab === "general" && (
-            <Card title="General">
-              <InfoBanner>Ilustrativo — no existe todavía una tabla de configuración global donde persistir esto.</InfoBanner>
-              <SettingRow label="Nombre de la plataforma" desc="Se muestra en la app y correos"><input defaultValue="hungry." className="w-40 rounded-lg border px-2 py-1 text-xs outline-none" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }} /></SettingRow>
-              <SettingRow label="Ciudad activa"><input defaultValue="Bogotá" className="w-40 rounded-lg border px-2 py-1 text-xs outline-none" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }} /></SettingRow>
-              <SettingRow label="Correo de soporte"><input defaultValue="soporte@hungry.app" className="w-48 rounded-lg border px-2 py-1 text-xs outline-none" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }} /></SettingRow>
-              <SettingRow label="WhatsApp de soporte"><input defaultValue="+57 300 000 0000" className="w-40 rounded-lg border px-2 py-1 text-xs outline-none" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }} /></SettingRow>
-              <SettingRow label="Registro de anfitriones abierto" desc="Permitir nuevas cuentas de negocio"><Toggle on={toggles.registroAnfitriones} onChange={t("registroAnfitriones")} /></SettingRow>
-              <SettingRow label="Registro de comensales abierto"><Toggle on={toggles.registroComensales} onChange={t("registroComensales")} /></SettingRow>
-              <SettingRow label="Aprobación manual de perfiles" desc="Un admin debe aprobar cada anfitrión nuevo"><Toggle on={toggles.aprobacionManual} onChange={t("aprobacionManual")} /></SettingRow>
-              <SettingRow label="Meses de trial gratis" desc="Antes de empezar a cobrar mensualidad"><NumInput defaultValue={2} suffix="meses" /></SettingRow>
-              <SettingRow label="Transferencia automática diaria" desc="Pagar a anfitriones cada noche 8pm"><Toggle on={toggles.transferAuto} onChange={t("transferAuto")} /></SettingRow>
-            </Card>
+            <div className="flex flex-col gap-3.5">
+              <Card title="General">
+                <SettingRow label="Registro de anfitriones abierto" desc="Permitir nuevas cuentas de negocio">
+                  <Toggle on={config.registroAnfitrionesAbierto} onChange={(v) => onToggleRegistro("registro_anfitriones_abierto", v, `el registro de anfitriones a ${v ? "abierto" : "cerrado"}`)} />
+                </SettingRow>
+                <SettingRow label="Registro de comensales abierto">
+                  <Toggle on={config.registroComensalesAbierto} onChange={(v) => onToggleRegistro("registro_comensales_abierto", v, `el registro de comensales a ${v ? "abierto" : "cerrado"}`)} />
+                </SettingRow>
+                <SettingRow label="Días de trial gratis" desc="Antes de empezar a cobrar mensualidad — se ve en Anfitrión → Mi suscripción">
+                  <div className="flex items-center gap-1.5">
+                    <input type="number" value={trialDias} onChange={(e) => setTrialDias(e.target.value)} className="w-20 rounded-lg border px-2 py-1 text-xs outline-none" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }} />
+                    <span className="text-[11px]" style={{ color: "var(--color-text-secondary)" }}>días</span>
+                    <button onClick={onGuardarTrial} disabled={guardandoConfig === "trial"} className="text-[10px] underline" style={{ color: "#C8870A" }}>guardar</button>
+                  </div>
+                </SettingRow>
+              </Card>
+
+              <Card title="Otros ajustes generales">
+                <InfoBanner>Ilustrativo — no cambian nada todavía en el resto de la app.</InfoBanner>
+                <SettingRow label="Nombre de la plataforma" desc="Se muestra en la app y correos"><input defaultValue="hungry." className="w-40 rounded-lg border px-2 py-1 text-xs outline-none" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }} /></SettingRow>
+                <SettingRow label="Ciudad activa"><input defaultValue="Bogotá" className="w-40 rounded-lg border px-2 py-1 text-xs outline-none" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }} /></SettingRow>
+                <SettingRow label="Correo de soporte"><input defaultValue="soporte@hungry.app" className="w-48 rounded-lg border px-2 py-1 text-xs outline-none" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }} /></SettingRow>
+                <SettingRow label="WhatsApp de soporte"><input defaultValue="+57 300 000 0000" className="w-40 rounded-lg border px-2 py-1 text-xs outline-none" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }} /></SettingRow>
+                <SettingRow label="Aprobación manual de perfiles" desc="Un admin debe aprobar cada anfitrión nuevo"><Toggle on={toggles.aprobacionManual} onChange={t("aprobacionManual")} /></SettingRow>
+                <SettingRow label="Transferencia automática diaria" desc="Pagar a anfitriones cada noche 8pm"><Toggle on={toggles.transferAuto} onChange={t("transferAuto")} /></SettingRow>
+              </Card>
+            </div>
           )}
 
           {tab === "comisiones" && (
-            <Card title="Comisiones">
-              <InfoBanner>
-                La comisión por plan ya es real — edítala desde <a href="/admin/planes" className="font-medium underline">Planes y precios</a>. Lo demás en esta pestaña es ilustrativo.
-              </InfoBanner>
-              <SettingRow label="Descuento mínimo permitido"><NumInput defaultValue={5} suffix="%" /></SettingRow>
-              <SettingRow label="Descuento máximo permitido"><NumInput defaultValue={60} suffix="%" /></SettingRow>
-              <SettingRow label="Descuento Premium comensal"><NumInput defaultValue={10} suffix="%" /></SettingRow>
-              <SettingRow label="Premio por denuncia de bypass" desc="Recompensa al comensal que reporta cobro fuera de la app"><NumInput defaultValue={10000} suffix="COP" /></SettingRow>
-              <SettingRow label="Tiempo mínimo redención promo"><NumInput defaultValue={15} suffix="min" /></SettingRow>
-              <SettingRow label="Tiempo máximo redención promo"><NumInput defaultValue={120} suffix="min" /></SettingRow>
-            </Card>
+            <div className="flex flex-col gap-3.5">
+              <Card title="Comisiones">
+                <InfoBanner>
+                  La comisión por plan ya es real — edítala desde <a href="/admin/planes" className="font-medium underline">Planes y precios</a>.
+                </InfoBanner>
+                <SettingRow label="Precio mensual Premium comensal" desc="Se ve en Comensal → Mi perfil">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px]" style={{ color: "var(--color-text-secondary)" }}>$</span>
+                    <input type="number" value={premiumPrecio} onChange={(e) => setPremiumPrecio(e.target.value)} className="w-24 rounded-lg border px-2 py-1 text-xs outline-none" style={{ borderColor: "var(--color-border-tertiary)", background: "var(--color-background-secondary)" }} />
+                    <span className="text-[11px]" style={{ color: "var(--color-text-secondary)" }}>/mes</span>
+                    <button onClick={onGuardarPremium} disabled={guardandoConfig === "premium"} className="text-[10px] underline" style={{ color: "#C8870A" }}>guardar</button>
+                  </div>
+                </SettingRow>
+              </Card>
+
+              <Card title="Otros ajustes de comisiones">
+                <InfoBanner>Ilustrativo — el rango de descuento ya se aplica vía CHECK constraints en la base de datos, y no hay flujo de denuncia de bypass ni redención con temporizador todavía.</InfoBanner>
+                <SettingRow label="Descuento mínimo permitido"><NumInput defaultValue={5} suffix="%" /></SettingRow>
+                <SettingRow label="Descuento máximo permitido"><NumInput defaultValue={60} suffix="%" /></SettingRow>
+                <SettingRow label="Premio por denuncia de bypass" desc="Recompensa al comensal que reporta cobro fuera de la app"><NumInput defaultValue={10000} suffix="COP" /></SettingRow>
+                <SettingRow label="Tiempo mínimo redención promo"><NumInput defaultValue={15} suffix="min" /></SettingRow>
+                <SettingRow label="Tiempo máximo redención promo"><NumInput defaultValue={120} suffix="min" /></SettingRow>
+              </Card>
+            </div>
           )}
 
           {tab === "notificaciones" && (
