@@ -614,8 +614,9 @@ export type Database = {
           establecimiento_id: string
           estado: Database["public"]["Enums"]["estado_transaccion"]
           id: string
-          metodo_pago: Database["public"]["Enums"]["metodo_pago"]
+          metodo_pago: Database["public"]["Enums"]["metodo_pago"] | null
           modalidad: Database["public"]["Enums"]["modalidad_consumo"]
+          pago_estado: Database["public"]["Enums"]["wompi_estado"]
           precio_pagado: number
           promo_id: string | null
           reportada_at: string | null
@@ -623,6 +624,8 @@ export type Database = {
           transferida_at: string | null
           transferido: boolean
           valor_empaque: number
+          wompi_id: string | null
+          wompi_reference: string | null
         }
         Insert: {
           codigo_qr?: string
@@ -633,8 +636,9 @@ export type Database = {
           establecimiento_id: string
           estado?: Database["public"]["Enums"]["estado_transaccion"]
           id?: string
-          metodo_pago: Database["public"]["Enums"]["metodo_pago"]
+          metodo_pago?: Database["public"]["Enums"]["metodo_pago"] | null
           modalidad: Database["public"]["Enums"]["modalidad_consumo"]
+          pago_estado?: Database["public"]["Enums"]["wompi_estado"]
           precio_pagado: number
           promo_id?: string | null
           reportada_at?: string | null
@@ -642,6 +646,8 @@ export type Database = {
           transferida_at?: string | null
           transferido?: boolean
           valor_empaque?: number
+          wompi_id?: string | null
+          wompi_reference?: string | null
         }
         Update: {
           codigo_qr?: string
@@ -652,8 +658,9 @@ export type Database = {
           establecimiento_id?: string
           estado?: Database["public"]["Enums"]["estado_transaccion"]
           id?: string
-          metodo_pago?: Database["public"]["Enums"]["metodo_pago"]
+          metodo_pago?: Database["public"]["Enums"]["metodo_pago"] | null
           modalidad?: Database["public"]["Enums"]["modalidad_consumo"]
+          pago_estado?: Database["public"]["Enums"]["wompi_estado"]
           precio_pagado?: number
           promo_id?: string | null
           reportada_at?: string | null
@@ -661,6 +668,8 @@ export type Database = {
           transferida_at?: string | null
           transferido?: boolean
           valor_empaque?: number
+          wompi_id?: string | null
+          wompi_reference?: string | null
         }
         Relationships: [
           {
@@ -750,6 +759,7 @@ export type Database = {
         | "2x1"
         | "onces"
         | "libre"
+      wompi_estado: "pendiente" | "aprobado" | "declinado" | "error"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -911,6 +921,7 @@ export const Constants = {
         "onces",
         "libre",
       ],
+      wompi_estado: ["pendiente", "aprobado", "declinado", "error"],
     },
   },
 } as const

@@ -1,10 +1,12 @@
 "use client";
 
 import { IconArrowLeft, IconBrandWhatsapp, IconDownload, IconHelp } from "@tabler/icons-react";
+import Script from "next/script";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { publicarEvaluacion } from "@/lib/queries-client";
+import { iniciarPagoWompi, type WompiCheckoutConfig } from "@/lib/pago-actions";
 
 export interface PromoParaPago {
   id: string;
@@ -18,17 +20,26 @@ export interface PromoParaPago {
   comisionPct: number;
 }
 
-const TITULOS = ["Confirmar pedido", "Método de pago", "Tu QR de entrada", "¡Todo listo!"];
+interface WompiResult {
+  transaction?: { status?: string };
+}
 
-const METODOS = [
-  { id: "nequi", icon: "📱", nombre: "Nequi", sub: "+57 310 ···· 0101" },
-  { id: "breb", icon: "🏦", nombre: "Bre-B", sub: "Transferencia inmediata" },
-  { id: "tarjeta", icon: "💳", nombre: "Tarjeta Visa ···· 4521", sub: "Crédito · Vence 08/27" },
-  { id: "daviplata", icon: "📲", nombre: "Daviplata", sub: "+57 310 ···· 0101" },
-  { id: "pse", icon: "🏛️", nombre: "PSE", sub: "Débito bancario" },
-] as const;
+declare global {
+  interface Window {
+    WidgetCheckout?: new (config: {
+      currency: string;
+      amountInCents: number;
+      reference: string;
+      publicKey: string;
+      signature: { integrity: string };
+    }) => { open: (callback: (result: WompiResult) => void) => void };
+  }
+}
 
+const TITULOS = ["Confirmar pedido", "Pago", "Tu QR de entrada", "¡Todo listo!"];
 const TIEMPOS = ["30 min", "1 hora", "2 horas"];
+
+type PagoEstado = "pendiente" | "aprobado" | "declinado" | "error";
 
 export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: PromoParaPago }) {
   const router = useRouter();
@@ -37,13 +48,14 @@ export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: Pro
   const modalidadesDisponibles = promo.modalidad === "ambas" ? (["sitio", "llevar"] as const) : ([promo.modalidad] as const);
   const [modalidad, setModalidad] = useState<"sitio" | "llevar">(modalidadesDisponibles[0] as "sitio" | "llevar");
   const [tiempo, setTiempo] = useState("30 min");
-  const [metodo, setMetodo] = useState<(typeof METODOS)[number]["id"]>("nequi");
   const [countdown, setCountdown] = useState(30);
   const [rating, setRating] = useState(0);
   const [comentario, setComentario] = useState("");
   const [qrPattern, setQrPattern] = useState<boolean[]>(() => Array(100).fill(false));
   const [transaccion, setTransaccion] = useState<{ id: string; codigo: string } | null>(null);
   const [pagando, setPagando] = useState(false);
+  const [pagoEstado, setPagoEstado] = useState<PagoEstado>("pendiente");
+  const [errorPago, setErrorPago] = useState<string | null>(null);
   const [evaluado, setEvaluado] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -51,11 +63,11 @@ export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: Pro
   const comision = Math.round(promo.precioHungry * (promo.comisionPct / 100));
 
   useEffect(() => {
-    if (step === 3) setQrPattern(generarQR());
-  }, [step]);
+    if (pagoEstado === "aprobado") setQrPattern(generarQR());
+  }, [pagoEstado]);
 
   useEffect(() => {
-    if (step !== 3) {
+    if (pagoEstado !== "aprobado") {
       if (intervalRef.current) clearInterval(intervalRef.current);
       return;
     }
@@ -67,10 +79,11 @@ export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: Pro
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step]);
+  }, [pagoEstado]);
 
-  // Escucha en tiempo real cuando el anfitrión confirma la entrega desde
-  // "Operación hoy" (escaneo de QR) — así avanzamos al paso 4 sin recargar.
+  // Escucha en tiempo real la MISMA fila por dos motivos: pago_estado (lo
+  // confirma el webhook de Wompi cuando el banco/Nequi/etc aprueba) y
+  // estado (lo confirma el anfitrión al escanear el QR en Operación hoy).
   useEffect(() => {
     if (step !== 3 || !transaccion) return;
     const supabase = createClient();
@@ -80,6 +93,7 @@ export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: Pro
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "transacciones", filter: `id=eq.${transaccion.id}` },
         (payload) => {
+          if (payload.new.pago_estado && payload.new.pago_estado !== "pendiente") setPagoEstado(payload.new.pago_estado);
           if (payload.new.estado === "confirmada") setStep(4);
         },
       )
@@ -97,31 +111,50 @@ export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: Pro
 
   async function pagar() {
     setPagando(true);
-    const supabase = createClient();
-    const { data, error } = await supabase
-      .from("transacciones")
-      .insert({
-        comensal_id: comensalId,
-        establecimiento_id: promo.establecimientoId,
-        promo_id: promo.id,
-        precio_pagado: total,
-        comision_hungry: comision,
-        valor_empaque: modalidad === "llevar" ? promo.valorEmpaque : 0,
-        modalidad,
-        metodo_pago: metodo,
-        estado: "pendiente",
-        tiempo_limite_minutos: tiempo === "30 min" ? 30 : tiempo === "1 hora" ? 60 : 120,
-      })
-      .select("id, codigo_qr")
-      .single();
+    setErrorPago(null);
 
-    setPagando(false);
-    if (error || !data) {
-      console.error("pagar:", error);
+    const { error, transaccionId, codigoQr, checkout } = await iniciarPagoWompi({
+      promoId: promo.id,
+      establecimientoId: promo.establecimientoId,
+      precioPagado: total,
+      comisionHungry: comision,
+      valorEmpaque: modalidad === "llevar" ? promo.valorEmpaque : 0,
+      modalidad,
+      tiempoLimiteMinutos: tiempo === "30 min" ? 30 : tiempo === "1 hora" ? 60 : 120,
+    });
+
+    if (error || !checkout) {
+      setPagando(false);
+      setErrorPago(error ?? "No se pudo iniciar el pago.");
       return;
     }
-    setTransaccion({ id: data.id, codigo: data.codigo_qr });
+
+    setTransaccion({ id: transaccionId, codigo: codigoQr });
+    setPagoEstado("pendiente");
     setStep(3);
+    abrirWidgetWompi(checkout);
+    setPagando(false);
+  }
+
+  function abrirWidgetWompi(checkout: WompiCheckoutConfig) {
+    if (!window.WidgetCheckout) {
+      setErrorPago("No se pudo cargar el widget de pago. Verifica tu conexión e intenta de nuevo.");
+      return;
+    }
+    const widget = new window.WidgetCheckout({
+      currency: checkout.currency,
+      amountInCents: checkout.amountInCents,
+      reference: checkout.reference,
+      publicKey: checkout.publicKey,
+      signature: { integrity: checkout.signatureIntegrity },
+    });
+    widget.open((result) => {
+      // Pista optimista inmediata — la confirmación real y definitiva sigue
+      // llegando por el webhook vía la suscripción realtime de arriba.
+      const status = result?.transaction?.status;
+      if (status === "DECLINED" || status === "VOIDED") setPagoEstado("declinado");
+      else if (status === "ERROR") setPagoEstado("error");
+    });
   }
 
   async function enviarEvaluacion() {
@@ -140,6 +173,8 @@ export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: Pro
 
   return (
     <>
+      <Script src="https://checkout.wompi.co/widget.js" strategy="lazyOnload" />
+
       <div className="flex flex-shrink-0 items-center gap-2.5 border-b px-4 py-3" style={{ background: "var(--color-background-primary)", borderColor: "var(--color-border-tertiary)" }}>
         <button onClick={goBack} className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[var(--border-radius-md)] border" style={{ borderColor: "var(--color-border-tertiary)", color: "var(--color-text-secondary)" }}>
           <IconArrowLeft size={18} />
@@ -232,37 +267,41 @@ export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: Pro
               </span>
               <span className="font-medium text-[#C8870A]">{fmt(total)}</span>
             </div>
-            <div className="flex flex-col gap-2 p-4">
-              <div className="mb-1 text-[11px] font-medium uppercase tracking-wide" style={{ color: "var(--color-text-secondary)" }}>
-                Elige cómo pagar
-              </div>
-              {METODOS.map((m) => (
-                <button
-                  key={m.id}
-                  onClick={() => setMetodo(m.id)}
-                  className="flex items-center gap-3 rounded-[var(--border-radius-lg)] border-[1.5px] px-3.5 py-3 text-left"
-                  style={metodo === m.id ? { borderColor: "#C8870A", background: "#FFFBEB" } : { borderColor: "var(--color-border-tertiary)" }}
-                >
-                  <div className="flex h-7 w-10 flex-shrink-0 items-center justify-center rounded-md bg-[var(--color-background-secondary)] text-lg">{m.icon}</div>
-                  <div className="flex-1">
-                    <div className="text-xs font-medium">{m.nombre}</div>
-                    <div className="mt-0.5 text-[10px]" style={{ color: "var(--color-text-secondary)" }}>
-                      {m.sub}
-                    </div>
-                  </div>
-                  <div
-                    className="flex h-[18px] w-[18px] flex-shrink-0 items-center justify-center rounded-full border-[1.5px] text-[11px]"
-                    style={metodo === m.id ? { background: "#C8870A", borderColor: "#C8870A", color: "#fff" } : { borderColor: "var(--color-border-tertiary)" }}
-                  >
-                    {metodo === m.id ? "✓" : ""}
-                  </div>
-                </button>
-              ))}
+            <div className="flex flex-col items-center gap-3 p-6 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--color-background-secondary)] text-2xl">💳</div>
+              <div className="text-sm font-medium">Vas a pagar con Wompi</div>
+              <p className="text-xs leading-relaxed" style={{ color: "var(--color-text-secondary)" }}>
+                Elige Nequi, PSE, Daviplata o tarjeta dentro de la ventana segura de Wompi. hungry. nunca ve ni guarda tus datos de pago.
+              </p>
+              {errorPago && <p className="text-xs text-red-600">{errorPago}</p>}
             </div>
           </div>
         )}
 
-        {step === 3 && (
+        {step === 3 && pagoEstado === "pendiente" && (
+          <div className="flex flex-col items-center gap-3 p-8 text-center">
+            <div className="h-10 w-10 animate-spin rounded-full border-2 border-[#C8870A] border-t-transparent" />
+            <div className="text-sm font-medium">Esperando confirmación de pago...</div>
+            <p className="text-xs" style={{ color: "var(--color-text-secondary)" }}>
+              Completa el pago en la ventana de Wompi. Esto se actualiza solo, no cierres esta pantalla.
+            </p>
+          </div>
+        )}
+
+        {step === 3 && (pagoEstado === "declinado" || pagoEstado === "error") && (
+          <div className="flex flex-col items-center gap-3 p-8 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-2xl">✕</div>
+            <div className="text-sm font-medium text-red-700">{pagoEstado === "declinado" ? "Pago rechazado" : "Ocurrió un error con el pago"}</div>
+            <p className="text-xs" style={{ color: "var(--color-text-secondary)" }}>
+              No se realizó ningún cobro. Puedes intentar de nuevo.
+            </p>
+            <button onClick={pagar} disabled={pagando} className="rounded-[var(--border-radius-lg)] bg-[#C8870A] px-5 py-2.5 text-xs font-medium text-white disabled:opacity-50">
+              {pagando ? "Un momento..." : "Intentar de nuevo"}
+            </button>
+          </div>
+        )}
+
+        {step === 3 && pagoEstado === "aprobado" && (
           <div className="flex flex-col items-center gap-3.5 p-5">
             <div className="text-center text-base font-medium italic">¡Tu pedido está listo!</div>
             <div className="text-center text-xs leading-relaxed" style={{ color: "var(--color-text-secondary)" }}>
@@ -375,7 +414,7 @@ export function PagoFlow({ comensalId, promo }: { comensalId: string; promo: Pro
       {step === 2 && (
         <div className="flex-shrink-0 border-t px-4 py-3" style={{ background: "var(--color-background-primary)", borderColor: "var(--color-border-tertiary)" }}>
           <button onClick={pagar} disabled={pagando} className="w-full rounded-[var(--border-radius-lg)] bg-[#C8870A] py-3.5 text-sm font-medium text-white disabled:opacity-50">
-            {pagando ? "Procesando..." : `Pagar ${fmt(total)}`}
+            {pagando ? "Abriendo Wompi..." : `Pagar ${fmt(total)}`}
           </button>
         </div>
       )}
